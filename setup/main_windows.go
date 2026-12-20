@@ -207,6 +207,11 @@ func install(m *mgr.Mgr, ip, key string) {
 	panic("Sprawdz stan NexusMonitor w services.msc")
 }
 func main() {
+	if !windows.GetCurrentProcessToken().IsElevated() {
+		if !elevated() {
+			return
+		}
+	}
 	defer func() {
 		if e := recover(); e != nil {
 			fmt.Println("BLAD:", e)
@@ -214,12 +219,29 @@ func main() {
 		fmt.Println("Enter zamyka okno.")
 		in.ReadString(10)
 	}()
-	fmt.Println("NEXUS 5 / Windows 11 x64 - uruchom jako administrator")
+	fmt.Println("NEXUS ADMIN 5.2 / Windows 11 x64")
 	m, e := mgr.Connect()
 	check(e)
 	defer m.Disconnect()
 	var ip, key string
-	switch ask("1 = USB i reinstalacja uslugi, 2 = instalacja bez USB, 3 = aktualizacja lub zmiana IP (zachowaj klucz):", false) {
+	fmt.Println(`4   Aktualizuj usluge i zainstaluj tray (zachowaj IP i klucz)
+5   Przywroc poprzedni plik uslugi
+6   Uruchom ponownie usluge
+7   Wylacz autostart ikony
+8   Zainstaluj / wlacz autostart ikony
+
+1   Konfiguracja USB i nowa instalacja
+2   Nowa instalacja z IP i kluczem
+3   Zmien IP i zainstaluj usluge z obecnym kluczem
+0   Wyjdz`)
+	mode := ask("Wybor:", false)
+	switch mode {
+	case "4", "5", "6":
+		maintenance(m, mode)
+		return
+	case "7", "8":
+		traySetup(mode == "8")
+		return
 	case "1":
 		ip, key = usb()
 	case "3":
@@ -252,6 +274,7 @@ func main() {
 	need(ready, "Brak potwierdzenia z Nexus 5. Sprawdz IP i klucz. Usluga bez zmian.")
 	fmt.Println("ESP32 OK. Instalacja NexusMonitor...")
 	install(m, ip, key)
+	traySetup(true)
 	time.Sleep(13 * time.Second)
 	if probe(ip, key) == "WIN LIVE" {
 		fmt.Println("WIN LIVE - ESP32 odbiera dane.")

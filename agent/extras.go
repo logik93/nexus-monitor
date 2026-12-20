@@ -55,7 +55,16 @@ func pollTemp(ctx context.Context) {
 			}
 			res.Body.Close()
 		}
-		atomic.StoreInt32(&packageC, int32(v))
+		old := atomic.SwapInt32(&packageC, int32(v))
+		if old < 0 && v >= 0 || old >= 0 && v < 0 {
+			mu.Lock()
+			if v < 0 {
+				event("CPU • brak temperatury LHM")
+			} else {
+				event("CPU • odczyt temperatury aktywny")
+			}
+			mu.Unlock()
+		}
 		select {
 		case <-ctx.Done():
 			return

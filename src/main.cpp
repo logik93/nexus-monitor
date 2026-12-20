@@ -110,7 +110,8 @@ void draw(){
  box(0,0,240,135,0x0842);
  int base=page*5;uint16_t accent=colors[cfg[base+4]-48];
  label(7,4,page?"PROXMOX":"WIN 11",accent);
- label(233,4,WiFi.status()!=WL_CONNECTED?"NO WIFI":!live(page)?"OFFLINE":page&&!live(2)?"VM OFF":"LIVE",live(page)?0xffff:0xf986,true);
+ bool late=live(page)&&millis()-seen[page]>=4000;
+ label(233,4,WiFi.status()!=WL_CONNECTED?"NO WIFI":!live(page)?"OFFLINE":late?"DELAY":page&&!live(2)?"VM OFF":"LIVE",late?0xfd20:live(page)?0xffff:0xf986,true);
  int count=0,index=0;
  for(int i=0;i<(charts?2:4);i++)if(cfg[charts?12+page*2+i:base+i]!=':')count++;
  int sizes[]={12,16,22};
@@ -138,7 +139,7 @@ void flip(){page=1-page;lastPage=millis();draw();}
 #include "routes.h"
 void setup(){
  Serial.begin(115200);delay(250);
- Serial.printf("NEXUS IDEASPARK 5.1.0 reset=%d\n",int(esp_reset_reason()));
+ Serial.printf("NEXUS IDEASPARK 5.2.0 reset=%d\n",int(esp_reset_reason()));
  pinMode(21,INPUT_PULLUP);fb=(uint16_t*)malloc(64800);if(!fb)abort();
  prefs.begin("nexus",false);cfg=prefs.isKey("layout")?prefs.getString("layout"):"0134001341020303";
  if(cfg.length()==16)cfg+="11190";

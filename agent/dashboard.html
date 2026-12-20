@@ -1,0 +1,43 @@
+<!doctype html><html lang="pl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>NEXUS • Windows 11</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091018;color:#f0f5ff;font:14px 'Segoe UI',system-ui}main{max-width:1060px;margin:auto;padding:32px}header,nav,.row,.top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}strong{font-size:23px;letter-spacing:4px}i{font-style:normal;color:#74e6ce}a,button{font:inherit;text-decoration:none;color:#dae7f8;background:#192a3b;border:1px solid #30445e;border-radius:8px;padding:10px 15px;cursor:pointer}a:hover,button:hover{border-color:#70dfce}a.primary{background:#75e5cf;color:#072025;font-weight:650}nav{gap:8px}article,section{background:#101d29;border:1px solid #263746;border-radius:16px;padding:20px;min-width:0}#banner{margin:26px 0 15px}small,.hint,footer{font-size:13px;color:#99aec4}.hint{margin-top:5px}#status{border-radius:20px;background:#0b141f;color:#75e5cf;padding:8px 14px;font-weight:700;letter-spacing:1px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:15px}h2{font-size:16px;margin:0;font-weight:600}.value{font-size:27px;font-weight:600;font-variant-numeric:tabular-nums}canvas{display:block;width:100%;height:92px;margin-top:12px}#line{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:15px 0}b{display:block;font-size:21px;margin-top:6px}pre{font:13px/1.8 Consolas,monospace;color:#c5d6e8;max-height:172px;overflow:auto;white-space:pre-wrap;margin:12px 0 0}footer{margin:18px 0}#logs{scroll-margin:20px}button{padding:6px 12px}@media(max-width:680px){main{padding:15px}.grid{grid-template-columns:1fr}#line{grid-template-columns:1fr 1fr}.value{font-size:23px}}
+</style>
+<main><header><strong>NEXUS <i>/</i> 5.2</strong><nav><a target="_blank" rel="noopener" href="https://github.com/logik93/nexus-monitor/releases">Aktualizacje ↗</a><a href="http://ESP_ADDRESS/" target="_blank" rel="noopener" class="primary">Panel ESP32 ↗</a></nav></header>
+<section id="banner" class="row"><div><h2>Windows 11 &nbsp; / &nbsp; GTX 1070</h2><div class="hint">Usługa NexusMonitor &nbsp; → &nbsp; ESP_ADDRESS</div></div><div id="status">Łączenie…</div></section>
+<div class="grid" id="cards"></div>
+<section id="line"></section>
+<section id="logs"><div class="row"><h2>Dziennik agenta</h2><button id="save">Zapisz raport</button></div><pre id="events">Brak zdarzeń</pre></section>
+<footer class="row"><span id="timing"></span><a target="_blank" rel="noopener" href="http://ESP_ADDRESS/health">Diagnostyka ESP32 ↗</a></footer></main>
+<script>
+const $=s=>document.querySelector(s),names=['Procesor','Pamięć RAM','Karta graficzna','Odpowiedź ESP32'],colors=['#bc95ff','#72e6cd','#63c7ff','#f0b666'],hist=names.map(()=>[])
+let last
+names.forEach((s,i)=>$('#cards').insertAdjacentHTML('beforeend','<article><div class="top"><h2>'+s+'</h2><span class="value" id="v'+i+'">—</span></div><canvas width="840" height="184"></canvas><div class="hint" id="h'+i+'"></div></article>'))
+function plot(i,v){
+ let a=hist[i],c=document.querySelectorAll('canvas')[i].getContext('2d'),col=colors[i]
+ a.push(v);if(a.length>60)a.shift()
+ c.clearRect(0,0,840,184);c.fillStyle='#283847';for(let j=0;j<5;j++)c.fillRect(0,4+j*44,840,1)
+ let max=i===3?Math.max(100,...a):100
+ let grad=c.createLinearGradient(0,0,0,184);grad.addColorStop(0,col+'66');grad.addColorStop(1,col+'00')
+ c.strokeStyle=col;c.lineWidth=4;c.fillStyle=grad
+ let x=0,y=0
+ a.forEach((n,j)=>{let nx=834-(a.length-1-j)*14,ny=178-170*n/max
+ if(n>=0&&j&&a[j-1]>=0){c.beginPath();c.moveTo(x,180);c.lineTo(x,y);c.lineTo(nx,ny);c.lineTo(nx,180);c.fill();c.beginPath();c.moveTo(x,y);c.lineTo(nx,ny);c.stroke()}
+ if(n>=0&&j===a.length-1){c.fillStyle=col;c.fillRect(nx-5,ny-5,10,10)}
+ x=nx;y=ny})
+}
+const fmt=(n,u)=>n<0?'—':n+u,gb=n=>(n/1024).toLocaleString('pl-PL',{maximumFractionDigits:1})
+function show(d){
+ last=d
+ let values=[fmt(d.CPU,'%'),d.RAM<0||d.Total<=0?'—':gb(d.RAM)+' z '+gb(d.Total)+' GB',fmt(d.GPU,'%'),d.Code===200?d.HTTPMs+' ms':'—']
+ let hints=['Temperatura CPU   '+fmt(d.Temp,' °C'),'Próbka co 500 ms',fmt(d.GTemp,' °C')+'   ·   '+fmt(d.Power,' W')+'   ·   '+fmt(d.Used,' MB'),'Maksimum   '+d.MaxMs+' ms']
+ ;[d.CPU,d.Total>0?100*d.RAM/d.Total:-1,d.GPU,d.Code===200?d.HTTPMs:-1].forEach((v,i)=>{plot(i,v);$('#v'+i).textContent=values[i];$('#v'+i).style.color=colors[i];$('#h'+i).textContent=hints[i]})
+ let n=d.Age<0||d.Age>=12000?2:d.Age>=4000?1:0
+ $('#status').textContent='●  '+['LIVE','DELAY','OFFLINE'][n];$('#status').style.color=['#75e5cf','#f0b666','#ff8186'][n]
+ $('#line').innerHTML=['Odebrane przez ESP','Błędy wysyłki','Ponowienia','Od potwierdzenia'].map((s,i)=>'<div><small>'+s+'</small><b>'+[d.Sent,d.Failed,d.Retries,fmt(d.Age,' ms')][i]+'</b></div>').join('')
+ $('#events').textContent=d.Events.join('\n')||'Brak zdarzeń'
+ $('#timing').textContent='Odczyt CPU '+d.CPUMs+' ms  ·  RAM '+d.RAMMs+' ms  ·  GPU '+d.GPUMs+' ms'
+}
+$('#save').onclick=()=>{if(!last)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({time:new Date(),...last},null,2)],{type:'application/json'}));a.download='Nexus-raport.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
+async function poll(){try{const r=await fetch('/data',{headers:{'X-Nexus':'1'},signal:AbortSignal.timeout(2000)});show(await r.json())}catch{$('#status').textContent='Brak usługi';$('#status').style.color='#ff8186'}finally{setTimeout(poll,1000)}}
+poll()
+</script></html>

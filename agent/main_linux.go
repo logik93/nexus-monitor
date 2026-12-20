@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,3 +38,5 @@ func stats() (int, int, int, int) {
 	return load(t, v[3]+v[4]), ram, temp, total / 1024
 }
 func main() { run(make(chan struct{})) }
+
+func windowsPoll(context.Context) {}

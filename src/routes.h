@@ -1,5 +1,25 @@
 int sendAll(httpd_handle_t,int,const char *,size_t,int);
 #include "live.h"
+// Only the HTTP task writes and reads this bounded log. Never store request headers or secrets.
+String agentSummary,agentEvents;
+int previousFailures=-1,previousGPU=-2,previousTemp=-2;
+void note(const String &msg){
+ agentEvents=String(millis()/1000)+" s  "+msg+"\n"+agentEvents;
+ if(agentEvents.length()>1100)agentEvents.remove(agentEvents.lastIndexOf('\n',1100)+1);
+}
+void diagnostic(String line,uint32_t gap){
+ if(gap>=4000)note(String("Przerwa Windows ")+gap+" ms");
+ int sent,failed,retries,latency,peak,gpuMs,code,gpu,temp;
+ if(sscanf(line.c_str(),"%d,%d,%d,%d,%d,%d,%d,%d,%d",&sent,&failed,&retries,&latency,&peak,&gpuMs,&code,&gpu,&temp)!=9){
+  agentSummary="Brak diagnostyki agenta 5.2";return;
+ }
+ if(failed<previousFailures)note("Nowa sesja agenta");
+ if(failed>max(0,previousFailures))note(String("Błędy wysyłki +")+(failed-max(0,previousFailures))+(code==0?" • sieć lub limit czasu":code==200?" • połączenie wróciło":(" • HTTP "+String(code))));
+ if(gpu<0&&previousGPU!=-1)note("Brak pomiaru GPU");
+ if(temp<0&&previousTemp!=-1)note("Brak temperatury CPU (LHM)");
+ previousGPU=gpu;previousTemp=temp;previousFailures=failed;
+ agentSummary=String("Potwierdzenia ")+sent+" • błędy "+failed+" • ponowienia "+retries+"\nHTTP "+latency+" ms • maks. "+peak+" ms • GPU "+gpuMs+" ms";
+}
 esp_err_t push(httpd_req_t *r){
  char query[40],host[8];
  if(httpd_req_get_url_query_str(r,query,sizeof query)!=ESP_OK||
@@ -12,15 +32,16 @@ esp_err_t push(httpd_req_t *r){
  if(n!=9&&n!=13)return reply(r,400);
  for(int i=n;i<13;i++)a[i]=-1;
  for(int val:a)if(val< -1||val>4000000)return reply(r,400);
- char interval[8];
+ char interval[8];uint32_t gap=0;
  {
   Lock lock;
   if(id==1){int pos=body.indexOf(10);guestList=pos<0?String(""):body.substring(pos+1);}
   uint32_t now=millis();
-  if(id==0&&seen[0])winMaxGap=max(winMaxGap,now-seen[0]);
+  if(id==0&&seen[0]){gap=now-seen[0];winMaxGap=max(winMaxGap,gap);}
   memcpy(dataSet[id],a,sizeof a);seen[id]=now;
   snprintf(interval,sizeof interval,"%d",rate());
  }
+ if(id==0)diagnostic(header(r,"X-Diag"),gap);
  httpd_resp_set_hdr(r,"X-Rate",interval);
  return reply(r,200,"ok");
 }
@@ -28,7 +49,7 @@ esp_err_t health(httpd_req_t *r){
  char msg[600];
  {
  Lock lock;
- snprintf(msg,sizeof(msg),"NEXUS OK v5.1.0 up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu rssi=%d drops=%u reason=%u retries=%u starts=%u frames=%u frameErrors=%u heap=%u minHeap=%u winAgeMs=%u winGapMaxMs=%u httpMaxMs=%u wsMaxMs=%u drawMaxMs=%u largest=%u",millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4,WiFi.RSSI(),wifiDrops,reasonCode,reconnects,restartsHTTP,frames,frameErrors,ESP.getFreeHeap(),ESP.getMinFreeHeap(),seen[0]?millis()-seen[0]:0,winMaxGap,httpMax,wsMax,drawMax,ESP.getMaxAllocHeap());
+ snprintf(msg,sizeof(msg),"NEXUS OK v5.2.0 up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu rssi=%d drops=%u reason=%u retries=%u starts=%u frames=%u frameErrors=%u heap=%u minHeap=%u winAgeMs=%u winGapMaxMs=%u httpMaxMs=%u wsMaxMs=%u drawMaxMs=%u largest=%u",millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4,WiFi.RSSI(),wifiDrops,reasonCode,reconnects,restartsHTTP,frames,frameErrors,ESP.getFreeHeap(),ESP.getMinFreeHeap(),seen[0]?millis()-seen[0]:0,winMaxGap,httpMax,wsMax,drawMax,ESP.getMaxAllocHeap());
  }
  return reply(r,200,msg);
 }
@@ -51,6 +72,12 @@ esp_err_t route(httpd_req_t *r){
   httpd_resp_set_type(r,"text/html; charset=utf-8");
   httpd_resp_set_hdr(r,"Cache-Control","no-store");
   return httpd_resp_send(r,panel,sizeof(panel)-1);
+ }
+ if(path=="/agent"){
+  String age;
+  {Lock lock;age=seen[0]?String(millis()-seen[0])+" ms":"brak danych";}
+  String msg="Ostatnia próbka "+age+"\n"+agentSummary+"\n\nCzas od uruchomienia ESP32\n"+agentEvents;
+  return reply(r,200,msg.c_str());
  }
  if(path=="/guests"){
   String g;
@@ -113,7 +140,7 @@ bool startServer(httpd_handle_t& server,bool ws){
  bool ok=true;
  if(ws)ok=add("/live",HTTP_GET);
  else{
-  for(auto p:{"/","/health","/preview","/check","/network","/guests"})ok&=add(p,HTTP_GET);
+  for(auto p:{"/","/health","/preview","/check","/network","/guests","/agent"})ok&=add(p,HTTP_GET);
   for(auto p:{"/edit","/lcd","/network","/ota","/push"})ok&=add(p,HTTP_POST);
  }
  if(!ok){httpd_stop(server);server=nullptr;}

@@ -1,21 +1,27 @@
 package main
 
 import (
+	"context"
 	"golang.org/x/sys/windows/svc"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
 var smi = filepath.Join(os.Getenv("SystemRoot"), "System32", "nvidia-smi.exe")
 var dll = syscall.NewLazyDLL("kernel32.dll")
 
-func stats() (int, int, int, int) {
+func cpuRead() int {
 	var i, k, u uint64
+
+	dll.NewProc("GetSystemTimes").Call(uintptr(unsafe.Pointer(&i)), uintptr(unsafe.Pointer(&k)), uintptr(unsafe.Pointer(&u)))
+	return load(k+u, i)
+}
+func ramRead() (int, int) {
 	var m [16]uint32
 	m[0] = 64
-	dll.NewProc("GetSystemTimes").Call(uintptr(unsafe.Pointer(&i)), uintptr(unsafe.Pointer(&k)), uintptr(unsafe.Pointer(&u)))
 	ok, _, _ := dll.NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&m)))
 	ram, total := -1, -1
 	if ok != 0 {
@@ -24,7 +30,7 @@ func stats() (int, int, int, int) {
 		total = int(t >> 20)
 		ram = int((t - a) >> 20)
 	}
-	return load(k+u, i), ram, -1, total
+	return ram, total
 }
 
 type service struct{}
@@ -60,5 +66,32 @@ func main() {
 		svc.Run("NexusMonitor", service{})
 	} else {
 		run(make(chan struct{}))
+	}
+}
+
+func stats() (int, int, int, int) { r, t := ramRead(); return cpuRead(), r, -1, t }
+func windowsPoll(ctx context.Context) {
+	go func() {
+		for ctx.Err() == nil {
+			t := time.Now()
+			v := cpuRead()
+			mu.Lock()
+			state.CPU = v
+			cpuAt = time.Now()
+			state.CPUMs = time.Since(t).Milliseconds()
+			mu.Unlock()
+			pause(ctx, 500*time.Millisecond)
+		}
+	}()
+	for ctx.Err() == nil {
+		t := time.Now()
+		r, total := ramRead()
+		mu.Lock()
+		state.RAM = r
+		state.Total = total
+		ramAt = time.Now()
+		state.RAMMs = time.Since(t).Milliseconds()
+		mu.Unlock()
+		pause(ctx, 500*time.Millisecond)
 	}
 }
