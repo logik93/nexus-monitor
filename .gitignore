@@ -1,0 +1,14 @@
+.pio/
+.vscode/
+.env*
+*.conf
+*.ttf
+*.bin
+*.exe
+*.pem
+*.key
+/nexus
+/agent/nexus
+/src/glyphs.h
+/SHA256SUMS
+__pycache__/
