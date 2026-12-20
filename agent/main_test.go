@@ -20,3 +20,16 @@ func TestNumber(t *testing.T) {
 		}
 	}
 }
+
+func TestGuests(t *testing.T) {
+	s := guests([]byte(`[{"type":"qemu","name":"media","vmid":100,"status":"running"},{"type":"lxc","vmid":101,"name":"dns","status":"stopped"},{"type":"node"}]`))
+	if s != ",1,1,0,1\nqemu 100 media running\nlxc 101 dns stopped\n" {
+		t.Fatal(s)
+	}
+}
+func TestTemperature(t *testing.T) {
+	s := sensor{Children: []sensor{{Text: "CPU Package", SensorId: "/intelcpu/0/temperature/0", Value: "64,7 °C"}}}
+	if s.temperature() != 65 {
+		t.Fatal(s.temperature())
+	}
+}

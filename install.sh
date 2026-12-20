@@ -33,3 +33,29 @@ systemctl daemon-reload
 systemctl enable nexus-monitor
 systemctl restart nexus-monitor
 systemctl is-active nexus-monitor
+if [[ $role = pve ]]; then
+install -m755 guest-snapshot.py /opt/nexus/guest-snapshot.py
+cat >/etc/systemd/system/nexus-guests.service <<'UNIT'
+[Unit]
+Description=Nexus guest status snapshot
+[Service]
+Type=oneshot
+RuntimeDirectory=nexus-guests
+RuntimeDirectoryPreserve=yes
+TimeoutStartSec=25
+ExecStart=/usr/bin/python3 -I /opt/nexus/guest-snapshot.py
+UNIT
+cat >/etc/systemd/system/nexus-guests.timer <<'UNIT'
+[Unit]
+Description=Read Proxmox VM and LXC states
+[Timer]
+OnActiveSec=1s
+OnUnitInactiveSec=15s
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+UNIT
+chmod 644 /etc/systemd/system/nexus-guests.{service,timer}
+systemctl daemon-reload
+systemctl enable --now nexus-guests.timer
+fi

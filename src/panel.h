@@ -1,44 +1,100 @@
 const char panel[] PROGMEM=R"html(<!doctype html><html lang="pl"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Nexus | Monitor</title>
 <style>
 *{box-sizing:border-box}body{margin:6vh auto;padding:0 20px;max-width:1060px;background:#0a1018;color:#edf3ff;font:15px system-ui}header,footer,label{display:flex;align-items:center;justify-content:space-between;gap:12px}main{display:grid;grid-template-columns:1.35fr 1fr;gap:20px}section{border:1px solid #293849;background:#101b28;padding:22px;border-radius:18px}h1{font-size:26px;letter-spacing:3px}h2{font-size:19px;margin:0 0 16px}small,p{color:#9eafc6}canvas{width:100%;image-rendering:pixelated;background:black;border:10px solid #05080b;border-radius:12px;margin:12px 0 22px}select,button{padding:10px 12px;border:1px solid #30445e;color:white;background:#192a3e;border-radius:8px;font:inherit;cursor:pointer}select{width:58%}button:hover{border-color:#60d7ff}label{margin:10px 0}b,#link{color:#6edfc7}#save{background:#75e5cf;color:#062620;font-weight:bold}footer{margin-top:22px}button:disabled{opacity:.5}@media(max-width:760px){main{grid-template-columns:1fr}}
+details{border-top:1px solid #30445e;margin-top:18px;padding:14px 0}summary{cursor:pointer;color:#75e5cf;font-weight:600}pre{white-space:pre-wrap;max-height:270px;overflow:auto}input{min-width:0;width:58%;border:1px solid #30445e;border-radius:8px;padding:9px;background:#0a1018;color:white}input[type=file]{width:100%;margin:12px 0}input[type=checkbox]{width:auto}a{color:#75e5cf}button{font-size:14px}#note{max-width:60%}#warn{color:#ffc86e}header{flex-wrap:wrap}
 </style>
-<header><h1>NEXUS <b> / </b> 01</h1><span id="link">Łączenie…</span></header>
+<header><h1>NEXUS <b> / </b> 05</h1><span id="link">Łączenie…</span></header>
 <main><section><header><h2>Wyświetlacz</h2><small>ST7789 · 240 × 135</small></header>
 <canvas width="240" height="135"></canvas><header><b id="active"></b><button id="charts">Wykresy</button><button id="flip">PC ↔</button></header>
 <p>Podgląd z pamięci ekranu w wybranym interwale. KEY21 przełącza komputer. Przytrzymaj 0,7–3 s, aby zmienić widok. Przytrzymaj co najmniej 3 s i puść, aby wznowić LCD.</p>
-<button id="recover">Uruchom LCD ponownie</button><label>Zmiana ekranu<select id="rot"><option>Ręcznie</option><option>Co 5 s</option><option>Co 10 s</option><option>Co 30 s</option></select></label><label>Odświeżanie<select id="rate"><option>500 ms</option><option>750 ms</option><option>1000 ms</option><option>1250 ms</option><option>1500 ms</option><option>1750 ms</option><option>2000 ms</option></select></label></section>
+<button id="recover">Uruchom LCD ponownie</button><label>Zmiana ekranu<select id="rot"><option>Ręcznie</option><option>Co 5 s</option><option>Co 10 s</option><option>Co 30 s</option></select></label><label>Odświeżanie<select id="rate"><option>500 ms</option><option>750 ms</option><option>1000 ms</option><option>1250 ms</option><option>1500 ms</option><option>1750 ms</option><option>2000 ms</option></select></label>
+<label>Jasność<select id="light"></select></label>
+<label>Historia<select id="range"><option>30 s</option><option>2 min</option><option>10 min</option></select></label>
+<label>Przejdź do PVE po utracie Windows<input id="auto" type="checkbox"></label>
+<details id="vm"><summary>Proxmox · maszyny i kontenery</summary><pre id="guests"></pre></details>
+</section>
 <section><h2>Edytor widoku</h2><select id="target" style="width:100%"><option>Windows 11 · GTX 1070</option><option>Proxmox · GTX 1660 SUPER</option></select>
-<div id="fields"></div><small id="span"></small><footer><span id="note"></span><button disabled id="save">Zapisz układ</button></footer></section></main>
+<label>Rozmiar tekstu<select id="font"><option>Mały · 12 px</option><option>Standard · 16 px</option><option>Duży · 22 px</option></select></label><div id="fields"></div><small id="span"></small><footer><span id="note"></span><button disabled id="save">Zapisz układ</button></footer><p>Ukryte pola zwalniają miejsce. Długie wartości dopasowują się do szerokości ekranu.</p></section></main>
+<section style="margin-top:20px"><div id="warn"></div>
+<details id="network"><summary>Sieć · adres IP płytki</summary>
+<label>Tryb<select id="method"><option>DHCP</option><option>Stały adres IPv4</option></select></label>
+<label>Adres IP<input id="ip"></label><label>Brama<input id="gw"></label><label>Maska<input id="mask"></label>
+<p>Wybierz wolny adres w sieci lokalnej. Po restarcie potwierdź go na nowej stronie w ciągu 120 s. Bez potwierdzenia wróci poprzednia konfiguracja. Zmień też adres w agentach.</p>
+<button id="apply">Testuj adres i uruchom ponownie</button> <button id="confirmIP" hidden>Potwierdź adres</button><p id="netMsg"></p></details>
+<details><summary>Aktualizacja firmware przez Wi-Fi</summary>
+<p>Wybierz obraz aplikacji Nexus 5 dla IdeaSpark z nazwą zawierającą OTA. Używaj zaufanego pliku i sieci lokalnej. Nie odłączaj zasilania do zakończenia restartu.</p>
+<input id="file" type="file" accept=".bin"><button id="update">Wgraj OTA</button> <span id="otaMsg"></span></details></section>
 <script>
-const $=s=>document.querySelector(s),ctx=$('canvas').getContext('2d'),names=['Windows 11','Proxmox'],metrics=['CPU %','RAM · użyte / całość','Temperatura CPU','GPU %','Temperatura GPU','VRAM (MB)','Limit VRAM','Moc GPU (W)']
-let draft, busy=false, period=1000
+const $=s=>document.querySelector(s),ctx=$('canvas').getContext('2d'),names=['Windows 11','Proxmox'],metrics=['CPU %','RAM · użyte / całość','Temperatura CPU','GPU %','Temperatura GPU','VRAM (MB)','Limit VRAM','Moc GPU (W)','VM · aktywne / wszystkie','LXC · aktywne / wszystkie','Ukryj']
+let draft, busy=false, period=1000,paused=false
+for(let n=1;n<=10;n++)$('#light').add(new Option(n*10+'%'))
+const val=x=>x.charCodeAt(0)-48, enc=n=>String.fromCharCode(48+n)
+function dirty(){ $('#note').textContent='Niezapisane' }
+function bind(id,pos){let el=$(id);el.selectedIndex=val(draft[pos]);el.onchange=()=>{draft[pos]=enc(el.selectedIndex);dirty()}}
+
 function edit(){
  const start=$('#target').selectedIndex*5
  $('#fields').innerHTML=''
+ bind('#font',16+(start?1:0));bind('#range',18);bind('#light',19)
+ $('#auto').checked=draft[20]==='1';$('#auto').onchange=()=>{draft[20]=$('#auto').checked?'1':'0';dirty()}
  for(let i=0;i<7;i++){
  let l=document.createElement('label'),s=document.createElement('select')
  let pos=i<5?start+i:12+(start?2:0)+i-5
  l.textContent=i>4?'Wykres '+(i-4):i===4?'Kolor':'Wiersz '+(i+1)
- ;(i===4?['Błękit','Pomarańcz','Mięta','Fiolet']:metrics).forEach((m,j)=>{let o=new Option(m);o.disabled=!start&&i!==4&&j===2;s.add(o)})
- s.selectedIndex=+draft[pos];s.onchange=()=>{draft[pos]=s.selectedIndex;$('#note').textContent='Niezapisane'}
+ ;(i===4?['Błękit','Pomarańcz','Mięta','Fiolet']:metrics).forEach((m,j)=>{let o=new Option(m);o.disabled=!start&&(j===8||j===9);s.add(o)})
+ s.selectedIndex=val(draft[pos]);s.onchange=()=>{draft[pos]=enc(s.selectedIndex);$('#note').textContent='Niezapisane'}
  l.append(s);$('#fields').append(l)}
  $('#rot').selectedIndex=+draft[10];$('#rate').selectedIndex=+draft[11]
 }
 $('#target').onchange=()=>draft&&edit()
-$('#rate').onchange=()=>{if(draft){draft[11]=$('#rate').selectedIndex;$('#note').textContent='Niezapisane'}}
-$('#rot').onchange=()=>{if(draft){draft[10]=$('#rot').selectedIndex;$('#note').textContent='Niezapisane'}}
+$('#rate').onchange=()=>{if(draft){draft[11]=enc($('#rate').selectedIndex);$('#note').textContent='Niezapisane'}}
+$('#rot').onchange=()=>{if(draft){draft[10]=enc($('#rot').selectedIndex);$('#note').textContent='Niezapisane'}}
 async function frame(){
- if(busy)return;busy=true
+ if(busy||paused)return;busy=true
  try{
  let r=await fetch('/frame'),a=new DataView(await r.arrayBuffer()),im=ctx.createImageData(240,135)
  if(!r.ok||a.byteLength!==64800)throw Error()
  for(let i=0;i<32400;i++){let v=a.getUint16(i*2);im.data.set([(v>>11)*255/31,((v>>5)&63)*255/63,(v&31)*255/31,255],i*4)}
  ctx.putImageData(im,0,0)
- period=500+250*Number(r.headers.get('X-Layout')[11]);let n=+r.headers.get('X-Page');$('#charts').textContent=r.headers.get('X-Mode')==='1'?'Paski':'Wykresy';$('#span').textContent='Historia · '+(112*period/1000)+' s · 113 próbek';$('#active').textContent=names[n];$('#link').textContent='● Połączono'
+ period=500+250*Number(r.headers.get('X-Layout')[11]);let n=+r.headers.get('X-Page');$('#charts').textContent=r.headers.get('X-Mode')==='1'?'Paski':'Wykresy';$('#span').textContent='Historia · '+['30 s','2 min','10 min'][+r.headers.get('X-Layout')[18]];$('#active').textContent=names[n];$('#link').textContent='● Połączono'
  if(!draft){draft=r.headers.get('X-Layout').split('');$('#target').selectedIndex=n;edit();$('#save').disabled=false}
  }catch{$('#link').textContent='Brak połączenia · ostatni obraz'}finally{busy=false}
 }
-async function send(body){try{let r=await fetch('/edit',{method:'POST',headers:{'X-Panel':'1'},body});if(!r.ok)throw Error();if(body.length===16)$('#note').textContent='Zapisano';frame()}catch{$('#note').textContent='Błąd wysyłania'}}
+async function send(body){try{let r=await fetch('/edit',{method:'POST',headers:{'X-Panel':'1'},body});if(!r.ok)throw Error();if(body.length===21)$('#note').textContent='Zapisano';frame()}catch{$('#note').textContent='Zostaw co najmniej 1 wiersz i 1 wykres w każdym profilu'}}
 $('#recover').onclick=async()=>{try{let r=await fetch('/lcd',{method:'POST',headers:{'X-Panel':'1'},body:'reset'});if(!r.ok)throw Error();$('#note').textContent='Ponowiono start LCD';frame()}catch{$('#note').textContent='Błąd LCD'}}
 $('#charts').onclick=()=>send('charts');$('#flip').onclick=()=>send('flip');$('#save').onclick=()=>send(draft.join(''));async function tick(){let t=Date.now();await frame();setTimeout(tick,Math.max(20,period-(Date.now()-t)))}tick()
+async function guests(){
+ if(!$('#vm').open||paused)return
+ try{$('#guests').textContent=await (await fetch('/guests',{cache:'no-store'})).text()}catch{$('#guests').textContent='Brak połączenia'}
+}
+$('#vm').ontoggle=guests;setInterval(guests,10000)
+function ipfields(){for(let k of ['ip','gw','mask'])$('#'+k).disabled=!$('#method').selectedIndex}
+$('#method').onchange=ipfields
+const post=(path,body,h={})=>fetch(path,{method:'POST',headers:{'X-Panel':'1',...h},body})
+async function network(){
+ let r=await fetch('/network',{cache:'no-store'});if(!r.ok)return
+ let [ip,gw,mask,state,mode]=(await r.text()).split(',')
+ $('#ip').value=ip;$('#gw').value=gw;$('#mask').value=mask;$('#method').selectedIndex=mode==='dhcp'?0:1;ipfields()
+ if(state==='trial'){$('#network').open=true;$('#confirmIP').hidden=false;$('#apply').disabled=true;$('#warn').textContent='Adres tymczasowy · potwierdź przed upływem 120 s od restartu'}
+}
+network()
+$('#confirmIP').onclick=async()=>{if((await post('/network','confirm')).ok)location.reload()}
+$('#apply').onclick=async()=>{
+ let ip=$('#ip').value.trim(),v=$('#method').selectedIndex?[ip,$('#gw').value.trim(),$('#mask').value.trim()].join(','):'dhcp'
+ if(!confirm('Uruchomić ESP32 ponownie z nową konfiguracją sieci?'))return
+ try{let r=await post('/network',v);if(!r.ok)throw Error()
+ paused=true;$('#netMsg').textContent='Po restarcie potwierdź adres. '+(v==='dhcp'?'Sprawdź IP w routerze. ':'')
+ if(v!=='dhcp'){let a=document.createElement('a');a.href='http://'+ip+'/';a.textContent=a.href;$('#netMsg').append(a)}
+ }catch{$('#netMsg').textContent='Nie udało się zmienić adresu. Sprawdź IP, maskę i bramę.'}
+}
+$('#update').onclick=async()=>{
+ let f=$('#file').files[0],msg=$('#otaMsg')
+ if(!f||!/OTA.*[.]bin$/i.test(f.name)||f.size>1310720||new Uint8Array(await f.slice(0,1).arrayBuffer())[0]!==233){msg.textContent='Wybierz poprawny plik OTA.bin';return}
+ if(!confirm('Wgrać '+f.name+' i zrestartować ESP32?'))return
+ let body=new FormData();body.append('firmware',f)
+ paused=true;$('#update').disabled=true;msg.textContent='Trwa zapis…'
+ try{let r=await post('/ota',body,{'X-Size':String(f.size)});if(!r.ok)throw Error()
+ msg.textContent='Zapis zakończony. Trwa restart…';setTimeout(()=>location.reload(),15000)
+ }catch{paused=false;$('#update').disabled=false;msg.textContent='Brak potwierdzenia zapisu. Sprawdź wersję i połączenie.'}
+}
 </script></html>)html";

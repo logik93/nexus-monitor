@@ -13,3 +13,5 @@
 /SHA256SUMS
 __pycache__/
 !/downloads/Nexus-ESP32.bin
+/setup/vendor
+/out/

@@ -10,7 +10,7 @@ TFT_eSPI tft;
 WebServer web(80);
 Preferences prefs;
 uint16_t *fb;
-int dataSet[3][9];
+int dataSet[3][13];
 uint32_t seen[3]={};
 int page=0;
 String cfg;
@@ -20,8 +20,8 @@ String gb(int n){
  return String(x/10)+(x%10?String(",")+String(x%10):String(""));
 }
 uint32_t lastPage;
-const char* labels[]={"CPU","RAM","CPU TEMP","GPU","GPU TEMP","VRAM","VRAM MAX","POWER"};
-const char* units[]={"%","%"," C","%"," C"," MB"," MB"," W"};
+const char* labels[]={"CPU","RAM","CPU TEMP","GPU","GPU TEMP","VRAM","VRAM MAX","POWER","VM","LXC"};
+const char* units[]={"%","%"," C","%"," C"," MB"," MB"," W","",""};
 uint16_t colors[]={0x56ff,0xfb87,0x5755,0xc49f};
 // Keep the panel reset line released between hardware resets.
 volatile uint32_t edges21=0, edges4=0;
@@ -56,7 +56,7 @@ void initLCD(){
  tft.init();
  tft.setRotation(3);
  tft.setSwapBytes(false); // LCD buffer is already in big-endian RGB565
- digitalWrite(TFT_BL,HIGH);
+ ledcAttachPin(TFT_BL,5);ledcWrite(5,(cfg[19]-47)*255/10);
  if(watching)monitorKeys();
 }
 void box(int x,int y,int w,int h,uint16_t c){
@@ -70,20 +70,14 @@ void label(int x,int y,String s,uint16_t c,bool right=false){
 }
 bool live(int i){return seen[i]&&millis()-seen[i]<12000;}
 bool charts=false;
-uint8_t history[2][8][113];
-int cursor=0;
+uint8_t history[3][2][10][113];
+int cursor[3]={};
 int ceiling(int m,int id){return m==1?dataSet[id][8]:(m==5||m==6)?dataSet[id][6]:m==7?200:100;}
-void sample(){
- for(int h=0;h<2;h++)for(int m=0;m<8;m++){
- int id=h&&m>=3?2:h, v=dataSet[id][m],top=ceiling(m,id);
- history[h][m][cursor]=live(id)&&v>=0&&top>0?min(100,v*100/top):255;
- }
- cursor=(cursor+1)%113;
-}
+#include "views.h"
 void plot(int y,int m,uint16_t color){
  int prev=-1;
  for(int k=0;k<113;k++){
- int n=history[page][m][(cursor+k)%113];
+ int n=history[window()][page][m][(cursor[window()]+k)%113];
  for(int j=0;j<2;j++){
  int x=7+k*2+j;
  if(n!=255&&(j||prev>=0)){
@@ -115,29 +109,40 @@ void draw(){
  int base=page*5;uint16_t accent=colors[cfg[base+4]-48];
  label(7,4,page?"PROXMOX":"WIN 11",accent);
  label(233,4,WiFi.status()!=WL_CONNECTED?"NO WIFI":!live(page)?"OFFLINE":page&&!live(2)?"VM OFF":"LIVE",live(page)?0xffff:0xf986,true);
+ int count=0,index=0;
+ for(int i=0;i<(charts?2:4);i++)if(cfg[charts?12+page*2+i:base+i]!=':')count++;
+ int sizes[]={12,16,22};
  for(int i=0;i<(charts?2:4);i++){
- int m=cfg[charts?12+page*2+i:base+i]-48,y=charts?23+56*i:28+26*i,id=page&&m>=3?2:page;
- int v=live(id)?dataSet[id][m]:-1;
- label(7,y,labels[m],0xbdf7);String value=v<0?String("--"):String(v)+units[m];
- if(m==1&&v>=0){int t=dataSet[id][8];value=gb(v)+" GB z "+String((t+512)/1024)+" GB";
- int w=0;for(unsigned k=0;k<value.length();k++)w+=glyphs[value[k]-32][0];
- if(w>169)value=gb(v)+"/"+String((t+512)/1024)+" GB";}
- label(233,y,value,0xffff,true);
- if(charts){plot(y+49,m,i?(accent==0x5755?0xc49f:0x5755):accent);continue;}
- int maxV=ceiling(m,id);
- box(7,y+18,226,3,0x2125);
- if(v>=0&&maxV>0)box(7,y+18,min(226,226*v/maxV),3,(m==2||m==4)&&v>=80?0xf986:accent);
+ int m=cfg[charts?12+page*2+i:base+i]-48;if(m==10)continue;
+ int id=sourceFor(page,m),v=metric(id,m);
+ int gap=112/count, y=22+index++*gap,sz=sizes[cfg[16+page]-48];
+ int height=min(sz,charts?gap-33:gap-6);
+ String value=v<0?String("--"):String(v)+units[m];
+ if(m==1&&v>=0){int t=dataSet[id][8];value=gb(v)+" GB z "+String((t+512)/1024)+" GB";}
+ if(m>=8&&v>=0)value=String(v)+" / "+String(maxMetric(m,id));
+ int labelWidth=min(106,sizeOfText(labels[m],height));
+ int ty=y+(charts?0:(gap-height-5)/2);
+ textAt(7,ty,labels[m],0xbdf7,height,false,labelWidth);
+ textAt(233,ty,value,0xffff,height,true,219-labelWidth);
+ if(charts){plot(y+gap-5,m,i?(accent==0x5755?0xc49f:0x5755):accent);continue;}
+ int maxV=maxMetric(m,id);
+ box(7,y+gap-5,226,3,0x2125);
+ if(v>=0&&maxV>0)box(7,y+gap-5,min(226,226*v/maxV),3,(m==2||m==4)&&v>=80?0xf986:accent);
  }
  displayFrame();
 }
 bool auth(){if(web.authenticate("admin",ADMIN_PASS.c_str()))return true;web.requestAuthentication();return false;}
+#include "admin.h"
 void flip(){page=1-page;lastPage=millis();draw();}
 void setup(){
  Serial.begin(115200);delay(250);
- Serial.printf("NEXUS IDEASPARK 4.2 reset=%d\n",int(esp_reset_reason()));
+ Serial.printf("NEXUS IDEASPARK 5.0 reset=%d\n",int(esp_reset_reason()));
  pinMode(21,INPUT_PULLUP);fb=(uint16_t*)malloc(64800);if(!fb)abort();
  prefs.begin("nexus",false);cfg=prefs.isKey("layout")?prefs.getString("layout"):"0134001341020303";
- if(cfg.length()!=16)cfg="0134001341020303";memset(history,255,sizeof history);bl=HIGH;
+ if(cfg.length()==16)cfg+="11190";
+ if(prefs.isKey("layout5"))cfg=prefs.getString("layout5","");
+ if(!validLayout(cfg))cfg="013400134102030311190";
+ ledcSetup(5,5000,8);memset(history,255,sizeof history);bl=HIGH;
  bool setupRequested=false;
  if(digitalRead(21)==LOW){
   uint32_t start=millis();
@@ -173,31 +178,37 @@ void setup(){
  }delay(10);}
  }
  WiFi.onEvent([](WiFiEvent_t,WiFiEventInfo_t info){Serial.printf("DISCONNECT reason=%d\n",info.wifi_sta_disconnected.reason);},ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
- Serial.println("WiFi connecting");WiFi.mode(WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(WIFI_NAME.c_str(),WIFI_PASS.c_str());
- const char* headers[]={"X-Key","X-Panel"};web.collectHeaders(headers,2);
+ Serial.println("WiFi connecting");WiFi.mode(WIFI_STA);networkBoot();WiFi.setAutoReconnect(true);WiFi.begin(WIFI_NAME.c_str(),WIFI_PASS.c_str());
+ const char* headers[]={"X-Key","X-Panel","X-Size"};web.collectHeaders(headers,3);adminRoutes();Serial.println(signature);
  web.on("/push",HTTP_POST,[]{
  if(web.header("X-Key")!=PUSH_KEY)return web.send(403);
  String s=web.arg("id");int id=s=="win"?0:s=="pve"?1:s=="vm"?2:-1;
- int a[9];if(id<0||sscanf(web.arg("plain").c_str(),"%d,%d,%d,%d,%d,%d,%d,%d,%d",a,a+1,a+2,a+3,a+4,a+5,a+6,a+7,a+8)!=9)return web.send(400);
- for(int n:a)if(n< -1||n>4000000)return web.send(400);
+ int a[13]={};String body=web.arg("plain");
+ if(id<0||body.length()>1800)return web.send(400);
+ int n=sscanf(body.c_str(),"%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",a,a+1,a+2,a+3,a+4,a+5,a+6,a+7,a+8,a+9,a+10,a+11,a+12);
+ if(n!=9&&n!=13)return web.send(400);
+ for(int i=n;i<13;i++)a[i]=-1;
+ for(int val:a)if(val< -1||val>4000000)return web.send(400);
+ if(id==1){int pos=body.indexOf(10);guestList=pos<0?String(""):body.substring(pos+1);}
  memcpy(dataSet[id],a,sizeof a);seen[id]=millis();web.sendHeader("X-Rate",String(rate()));web.send(200,"text/plain","ok");});
  web.on("/",[]{if(auth())web.send_P(200,"text/html; charset=utf-8",panel);});
+ web.on("/guests",HTTP_GET,[]{if(!auth())return;
+ if(!live(1)||dataSet[1][9]<0)return web.send(503,"text/plain","Brak aktualnych danych z hosta");
+ web.send(200,"text/plain",String("VM ")+dataSet[1][9]+"/"+dataSet[1][10]+"   LXC "+dataSet[1][11]+"/"+dataSet[1][12]+"\n"+guestList);});
  web.on("/frame",[]{if(!auth())return;web.sendHeader("Cache-Control","no-store");web.sendHeader("X-Layout",cfg);web.sendHeader("X-Mode",charts?"1":"0");web.sendHeader("X-Page",String(page));
  web.setContentLength(64800);web.send(200,"application/octet-stream","");web.client().write((uint8_t*)fb,64800);});
  web.on("/edit",HTTP_POST,[]{if(!auth())return;if(web.header("X-Panel")!="1")return web.send(403);
  String v=web.arg("plain");if(v=="flip")flip();else if(v=="charts"){charts=!charts;draw();}else{
- if(v.length()!=16)return web.send(400);
- for(int i=0;i<16;i++)if(v[i]<'0'||v[i]>(i>=12?'7':i==11?'6':i==10?'3':i%5==4?'3':'7'))return web.send(400);
- if(v!=cfg){if(!prefs.putString("layout",v))return web.send(500);if(cfg[11]!=v[11])memset(history,255,sizeof history);cfg=v;}lastPage=millis();draw();}
+ if(!validLayout(v))return web.send(400);
+ if(v!=cfg){if(!prefs.putString("layout5",v))return web.send(500);cfg=v;brightness();}lastPage=millis();draw();}
  web.send(200,"text/plain","ok");});
  web.on("/check",HTTP_GET,[]{if(web.header("X-Key")!=PUSH_KEY)return web.send(403); web.send(200,"text/plain",live(0)?"WIN LIVE":"NEXUS READY");});
  web.on("/health",HTTP_GET,[]{
  char msg[300];
- snprintf(msg,sizeof(msg),"NEXUS OK v4.2 up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu",millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4);
+ snprintf(msg,sizeof(msg),"NEXUS OK v5.0 up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu",millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4);
  web.sendHeader("Cache-Control","no-store");web.send(200,"text/plain",msg);});
  web.on("/lcd",HTTP_POST,[]{if(!auth())return;if(web.header("X-Panel")!="1")return web.send(403);
  initLCD();lcd=true;bl=HIGH;draw();web.send(200,"text/plain","OK");});
- web.on("/backlight",HTTP_POST,[]{if(!auth())return;if(web.header("X-Panel")!="1")return web.send(403);bl=!bl;if(lcd)digitalWrite(32,bl);web.send(200,"text/plain",bl?"HIGH":"LOW");});
  monitorKeys();Serial.println("Routes ready");
 }
 void loop(){
@@ -228,7 +239,13 @@ void loop(){
  report=now;
  Serial.printf("up=%lu wifi=%d IP=%s http=%d lcd=%d BL=%d heap=%u\n",now/1000,int(WiFi.status()),WiFi.localIP().toString().c_str(),connected,lcd,bl,ESP.getFreeHeap());
  }
- if(Serial.available()&&Serial.read()=='B'&&lcd){bl=!bl;digitalWrite(32,bl);}
- int seconds[]={0,5,10,30};int interval=seconds[cfg[10]-48];if(interval&&millis()-lastPage>=interval*1000u)flip();
- if(now-last>=rate()){last=now;sample();draw();}delay(1);
+ if(trial&&millis()-trialStart>120000)ESP.restart();
+ static bool wasLive=false;
+ bool win=live(0);
+ if(cfg[20]=='1'&&!win&&(wasLive||(!seen[0]&&page==0&&millis()>15000&&lastPage==0))){page=1;lastPage=millis();draw();}
+ wasLive=win;
+ int seconds[]={0,5,10,30};int interval=seconds[cfg[10]-48];
+ if(interval&&(cfg[20]!='1'||win)&&millis()-lastPage>=interval*1000u)flip();
+ sample();
+ if(millis()-last>=rate()){last=millis();draw();}delay(1);
 }

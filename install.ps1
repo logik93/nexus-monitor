@@ -3,7 +3,13 @@ param([ValidateSet("win","vm")][string]$Role="win")
 $ErrorActionPreference="Stop"
 $ip=Read-Host "IPv4 ESP32"
 if($ip -notmatch '^\d+\.\d+\.\d+\.\d+$'){throw 'IPv4'}
-$key=Read-Host "Klucz agentow"
+$saved=Join-Path $env:ProgramFiles "NexusMonitor\nexus.conf"
+$key=''
+if(Test-Path $saved){
+ $fields=(Get-Content $saved -Raw).Trim() -split '\s+'
+ if($fields.Count -eq 3 -and $fields[2] -eq $Role -and (Read-Host "Zachowac dotychczasowy klucz? T/N") -eq 'T'){$key=$fields[1]}
+}
+if(!$key){$key=Read-Host "Klucz agentow"}
 if($key -notmatch '^[a-f0-9]{32}$'){throw 'Klucz'}
 $dir=Join-Path $env:ProgramFiles "NexusMonitor"
 $svc=Get-Service NexusMonitor -ErrorAction SilentlyContinue

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -34,12 +35,20 @@ func run(stop chan struct{}) {
 		log.Print("config error")
 		return
 	}
+	ctxTemp, stopTemp := context.WithCancel(context.Background())
+	defer stopTemp()
+	if c[2] == "win" {
+		go pollTemp(ctxTemp)
+	}
 	rate := time.Second
 	for {
 		start := time.Now()
 		cpu, ram, temp, total := -1, -1, -1, -1
 		if c[2] != "vm" {
 			cpu, ram, temp, total = stats()
+			if c[2] == "win" {
+				temp = int(atomic.LoadInt32(&packageC))
+			}
 		}
 		v := []int{-1, -1, -1, -1, -1}
 		if c[2] != "pve" {
@@ -55,6 +64,9 @@ func run(stop chan struct{}) {
 			}
 		}
 		data := fmt.Sprintf("%d,%d,%d,%d,%d,%d,%d,%d,%d", cpu, ram, temp, v[0], v[1], v[2], v[3], v[4], total)
+		if c[2] == "pve" {
+			data += pveExtra()
+		}
 		r, err := http.NewRequest("POST", "http://"+c[0]+"/push?id="+c[2], strings.NewReader(data))
 		if err != nil {
 			return

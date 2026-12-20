@@ -1,36 +1,25 @@
-# Nexus Monitor
+# Nexus Monitor 5.0.0
 
-Monitor Windows 11 i Proxmoxa na ESP32 z ekranem ST7789 240 × 135. Agenci wysyłają dane bezpośrednio do płytki. Panel WWW na ESP32 pokazuje bieżącą klatkę i pozwala zmieniać parametry, kolory oraz odświeżanie co 500–2000 ms.
+Monitor Windows 11 i Proxmoxa na IdeaSpark ESP32-WROOM-32 z ekranem ST7789 135 × 240. Panel WWW i historia pomiarów działają na płytce.
 
-![Symulacja wyświetlacza na przykładowych danych](Nexus-test.png)
+**[Instalacja i aktualizacja z 4.2](START.md)** · [Pliki wydania](downloads/) · [Punkt powrotu 4.2](https://github.com/logik93/nexus-monitor/tree/recovery-4.2)
 
-## Uruchomienie bez kompilacji
+![Symulacja dashboardu z opcjonalnym fontem Sony Sketch EF](Nexus-test.png)
 
-1. Pobierz [Nexus-ESP32.bin](https://github.com/logik93/nexus-monitor/raw/refs/heads/master/downloads/Nexus-ESP32.bin) oraz [Nexus-agents.zip](https://github.com/logik93/nexus-monitor/raw/refs/heads/master/downloads/Nexus-agents.zip).
-2. Przeczytaj **[instrukcję pierwszego uruchomienia](START.md)**. Scalony obraz wgrywa się od **0x0**. Zapis nadpisuje program i ustawienia.
-3. Po zobaczeniu USB SETUP skonfiguruj Wi-Fi skryptem usb.ps1 z ZIP. Zainstaluj usługi w rolach win, pve oraz vm.
+## Co oferuje wersja 5
 
-[Sumy kontrolne](downloads/SHA256SUMS.txt) · [Licencja fontu w publicznej binarce](downloads/DejaVu-LICENSE.txt)
+- Edycja wierszy i wykresów, trzy rozmiary tekstu, kolory, jasność PWM i historia do 10 minut.
+- Temperatura CPU z lokalnego LibreHardwareMonitor, telemetria NVIDIA, VM i LXC z pvesh.
+- Obsługa KEY21 i GPIO4, przejście na Proxmox po utracie Windows, DHCP lub statyczne IPv4 z potwierdzeniem.
+- Aktualizacje aplikacji przez panel. Pierwsza aktualizacja z 4.2 wymaga USB od 0x10000, bez kasowania flash.
 
-## Opcjonalna budowa ze źródeł
+## Kompilacja w Linuksie
 
-Potrzebujesz Go 1.19 lub nowszego, Pythona 3 i płytki opisanej w [instrukcji](START.md). Polecenia dla Bash wykonaj w głównym katalogu repozytorium.
-
-1. Zainstaluj DejaVu Sans Bold lub umieść DejaVuSans-Bold.ttf w katalogu projektu. Zrzut pokazuje opcjonalny wariant [Sony Sketch EF](https://fonts2u.com/sony-sketch-ef.font). Dla niego użyj własnego Sony_Sketch_EF.ttf oraz polecenia `python font.py --sony` zamiast `python font.py`. Sprawdź licencję przed udostępnianiem.
-2. Zbuduj agentów i wygeneruj bitmapy znaków.
+Użyj Go 1.19+, Pythona 3.12, DejaVu Sans Bold i poleceń poniżej. Skrypt tworzy katalog out z agentami x64, instalatorem, obrazami i sumami kontrolnymi.
 
 ```bash
-python -m pip install Pillow platformio
-python font.py
-(cd agent && go test -mod=vendor ./...)
-(cd agent && GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -o ../nexus .)
-(cd agent && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -mod=vendor -o ../nexus.exe .)
-python -m platformio run
+python -m pip install platformio==6.1.18 Pillow==11.3.0 esptool==4.8.1
+bash build.sh
 ```
 
-3. Po wykonaniu kopii poprzedniego programu podłącz płytkę i wgraj firmware poleceniem `python -m platformio run -t upload`. To zastępuje krok wgrywania scalonego obrazu w instrukcji. Sam plik firmware.bin z PlatformIO nie jest scalonym obrazem.
-4. Od kroku `usb.ps1` postępuj według [START.md](START.md). Agent GPU dla GTX 1660 SUPER musi działać w maszynie wirtualnej, do której przekazano kartę.
-
-## Stan projektu
-
-Wersja testowa. Sprawdzono kompilację i symulację renderowania. Testy na fizycznej płytce oraz z usługami i kartami NVIDIA pozostają do wykonania. Panel i agenci używają HTTP bez szyfrowania. Korzystaj wyłącznie w zaufanej sieci lokalnej.
+Opcjonalnie dodaj własny Sony_Sketch_EF.ttf i uruchom bash build.sh --sony. Odpowiedzialność za licencję fontu spoczywa na dystrybutorze. W repozytorium pozostaje wariant DejaVu oraz podzbiór TFT_eSPI 2.5.23 z licencją w lib/TFT_eSPI. Wersja 5.0 jest przeznaczona do testów w zaufanej sieci lokalnej. Połączenie HTTP nie jest szyfrowane.
