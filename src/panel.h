@@ -5,8 +5,8 @@ const char panel[] PROGMEM=R"html(<!doctype html><html lang="pl"><meta charset=u
 <header><h1>NEXUS <b> / </b> 01</h1><span id="link">Łączenie…</span></header>
 <main><section><header><h2>Wyświetlacz</h2><small>ST7789 · 240 × 135</small></header>
 <canvas width="240" height="135"></canvas><header><b id="active"></b><button id="charts">Wykresy</button><button id="flip">PC ↔</button></header>
-<p>Podgląd z pamięci ekranu w wybranym interwale. KEY21 przełącza komputer. Przytrzymaj przez 0,7 s, aby zmienić widok.</p>
-<label>Zmiana ekranu<select id="rot"><option>Ręcznie</option><option>Co 5 s</option><option>Co 10 s</option><option>Co 30 s</option></select></label><label>Odświeżanie<select id="rate"><option>500 ms</option><option>750 ms</option><option>1000 ms</option><option>1250 ms</option><option>1500 ms</option><option>1750 ms</option><option>2000 ms</option></select></label></section>
+<p>Podgląd z pamięci ekranu w wybranym interwale. KEY21 przełącza komputer. Przytrzymaj 0,7–3 s, aby zmienić widok. Przytrzymaj co najmniej 3 s i puść, aby wznowić LCD.</p>
+<button id="recover">Uruchom LCD ponownie</button><label>Zmiana ekranu<select id="rot"><option>Ręcznie</option><option>Co 5 s</option><option>Co 10 s</option><option>Co 30 s</option></select></label><label>Odświeżanie<select id="rate"><option>500 ms</option><option>750 ms</option><option>1000 ms</option><option>1250 ms</option><option>1500 ms</option><option>1750 ms</option><option>2000 ms</option></select></label></section>
 <section><h2>Edytor widoku</h2><select id="target" style="width:100%"><option>Windows 11 · GTX 1070</option><option>Proxmox · GTX 1660 SUPER</option></select>
 <div id="fields"></div><small id="span"></small><footer><span id="note"></span><button disabled id="save">Zapisz układ</button></footer></section></main>
 <script>
@@ -39,5 +39,6 @@ async function frame(){
  }catch{$('#link').textContent='Brak połączenia · ostatni obraz'}finally{busy=false}
 }
 async function send(body){try{let r=await fetch('/edit',{method:'POST',headers:{'X-Panel':'1'},body});if(!r.ok)throw Error();if(body.length===16)$('#note').textContent='Zapisano';frame()}catch{$('#note').textContent='Błąd wysyłania'}}
+$('#recover').onclick=async()=>{try{let r=await fetch('/lcd',{method:'POST',headers:{'X-Panel':'1'},body:'reset'});if(!r.ok)throw Error();$('#note').textContent='Ponowiono start LCD';frame()}catch{$('#note').textContent='Błąd LCD'}}
 $('#charts').onclick=()=>send('charts');$('#flip').onclick=()=>send('flip');$('#save').onclick=()=>send(draft.join(''));async function tick(){let t=Date.now();await frame();setTimeout(tick,Math.max(20,period-(Date.now()-t)))}tick()
 </script></html>)html";
