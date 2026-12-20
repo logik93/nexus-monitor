@@ -1,6 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
-#include <WebServer.h>
+#include <memory>
 #include <Preferences.h>
 #include <TFT_eSPI.h>
 TFT_eSPI tft;
@@ -101,11 +101,12 @@ uint32_t keyCount=0;
 
 int bl=HIGH;
 void displayFrame(){
- dirtyFrame=true;
+ serialFrame++;
  if(!lcd)return;
  tft.pushImage(0,0,240,135,fb);
 }
 void draw(){
+ uint32_t beginDraw=millis();
  box(0,0,240,135,0x0842);
  int base=page*5;uint16_t accent=colors[cfg[base+4]-48];
  label(7,4,page?"PROXMOX":"WIN 11",accent);
@@ -130,14 +131,14 @@ void draw(){
  box(7,y+gap-5,226,3,0x2125);
  if(v>=0&&maxV>0)box(7,y+gap-5,min(226,226*v/maxV),3,(m==2||m==4)&&v>=80?0xf986:accent);
  }
- displayFrame();
+ displayFrame();drawMax=max(drawMax,uint32_t(millis()-beginDraw));
 }
-bool auth(){if(web.authenticate("admin",ADMIN_PASS.c_str()))return true;web.requestAuthentication();return false;}
 #include "admin.h"
 void flip(){page=1-page;lastPage=millis();draw();}
+#include "routes.h"
 void setup(){
  Serial.begin(115200);delay(250);
- Serial.printf("NEXUS IDEASPARK 5.0.1 reset=%d\n",int(esp_reset_reason()));
+ Serial.printf("NEXUS IDEASPARK 5.1.0 reset=%d\n",int(esp_reset_reason()));
  pinMode(21,INPUT_PULLUP);fb=(uint16_t*)malloc(64800);if(!fb)abort();
  prefs.begin("nexus",false);cfg=prefs.isKey("layout")?prefs.getString("layout"):"0134001341020303";
  if(cfg.length()==16)cfg+="11190";
@@ -180,39 +181,26 @@ void setup(){
  }
  WiFi.onEvent([](WiFiEvent_t,WiFiEventInfo_t info){reasonCode=info.wifi_sta_disconnected.reason;wifiDrops++;Serial.printf("DISCONNECT reason=%d\n",info.wifi_sta_disconnected.reason);},ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
  Serial.println("WiFi connecting");WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setSleep(false);networkBoot();WiFi.setAutoReconnect(false);WiFi.begin(WIFI_NAME.c_str(),WIFI_PASS.c_str());
- const char* headers[]={"X-Key","X-Panel","X-Size"};web.collectHeaders(headers,3);adminRoutes();Serial.println(signature);
- web.on("/push",HTTP_POST,[]{
- if(web.header("X-Key")!=PUSH_KEY)return web.send(403);
- String s=web.arg("id");int id=s=="win"?0:s=="pve"?1:s=="vm"?2:-1;
- int a[13]={};String body=web.arg("plain");
- if(id<0||body.length()>1800)return web.send(400);
- int n=sscanf(body.c_str(),"%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d",a,a+1,a+2,a+3,a+4,a+5,a+6,a+7,a+8,a+9,a+10,a+11,a+12);
- if(n!=9&&n!=13)return web.send(400);
- for(int i=n;i<13;i++)a[i]=-1;
- for(int val:a)if(val< -1||val>4000000)return web.send(400);
- if(id==1){int pos=body.indexOf(10);guestList=pos<0?String(""):body.substring(pos+1);}
- memcpy(dataSet[id],a,sizeof a);seen[id]=millis();web.sendHeader("X-Rate",String(rate()));web.send(200,"text/plain","ok");});
- web.on("/",[]{if(!auth())return;web.sendHeader("Cache-Control","no-store");web.send_P(200,"text/html; charset=utf-8",panel);});
- web.on("/guests",HTTP_GET,[]{if(!auth())return;
- if(!live(1)||dataSet[1][9]<0)return web.send(503,"text/plain","Brak aktualnych danych z hosta");
- web.send(200,"text/plain",String("VM ")+dataSet[1][9]+"/"+dataSet[1][10]+"   LXC "+dataSet[1][11]+"/"+dataSet[1][12]+"\n"+guestList);});
- web.on("/preview",[]{if(!auth())return;web.sendHeader("Cache-Control","no-store");web.sendHeader("X-Layout",cfg);web.sendHeader("X-Mode",charts?"1":"0");web.sendHeader("X-Page",String(page));
- preview(fb);});
- web.on("/edit",HTTP_POST,[]{if(!auth())return;if(web.header("X-Panel")!="1")return web.send(403);
- String v=web.arg("plain");if(v=="flip")flip();else if(v=="charts"){charts=!charts;draw();}else{
- if(!validLayout(v))return web.send(400);
- if(v!=cfg){if(!prefs.putString("layout5",v))return web.send(500);cfg=v;brightness();}lastPage=millis();draw();}
- web.send(200,"text/plain","ok");});
- web.on("/check",HTTP_GET,[]{if(web.header("X-Key")!=PUSH_KEY)return web.send(403); web.send(200,"text/plain",live(0)?"WIN LIVE":"NEXUS READY");});
- web.on("/health",HTTP_GET,[]{
- char msg[430];
- snprintf(msg,sizeof(msg),"NEXUS OK v5.0.1 up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu rssi=%d drops=%u reason=%u retries=%u starts=%u idle=%u frameErrors=%u heap=%u minHeap=%u",millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4,WiFi.RSSI(),wifiDrops,reasonCode,reconnects,restartsHTTP,idleClosed,frameErrors,ESP.getFreeHeap(),ESP.getMinFreeHeap());
- web.sendHeader("Cache-Control","no-store");web.send(200,"text/plain",msg);});
- web.on("/lcd",HTTP_POST,[]{if(!auth())return;if(web.header("X-Panel")!="1")return web.send(403);
- initLCD();lcd=true;bl=HIGH;draw();web.send(200,"text/plain","OK");});
+ guard=xSemaphoreCreateMutex();actions=xQueueCreate(5,sizeof(Action));
+ if(!guard||!actions)abort();
+ authValue="Basic "+base64::encode("admin:"+ADMIN_PASS);
+ authValue.replace("\n","");authValue.replace("\r","");
+ char key[33];snprintf(key,sizeof key,"%08x%08x%08x%08x",esp_random(),esp_random(),esp_random(),esp_random());
+ sessionKey=key;if(sessionKey.length()!=32)abort();
  monitorKeys();Serial.println("Routes ready");
 }
 void loop(){
+ serviceNetwork();
+ delay(1);
+ Lock lock;
+ Action action;
+ if(xQueueReceive(actions,&action,0)==pdTRUE){
+  String v=action.value;
+  if(v=="flip")flip();
+  else if(v=="charts"){charts=!charts;draw();}
+  else if(v=="lcd"){initLCD();lcd=true;bl=HIGH;draw();}
+  else {cfg=v;brightness();lastPage=millis();draw();}
+ }
  static uint32_t last;
  bool act=false;uint32_t duration=0;
  portENTER_CRITICAL(&keyLock);
@@ -233,7 +221,6 @@ void loop(){
    Serial.printf("KEY ms=%lu low21=%lu low4=%lu page=%d\n",(unsigned long)duration,(unsigned long)edges21,(unsigned long)edges4,page);
  }
  uint32_t now=millis();
- serviceNetwork();
  static uint32_t report=0;
  if(now-report>3000){
  report=now;
@@ -247,5 +234,5 @@ void loop(){
  int seconds[]={0,5,10,30};int interval=seconds[cfg[10]-48];
  if(interval&&(cfg[20]!='1'||win)&&millis()-lastPage>=interval*1000u)flip();
  sample();
- if(millis()-last>=rate()){last=millis();draw();}delay(1);
+ if(millis()-last>=rate()){last=millis();draw();}
 }

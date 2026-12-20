@@ -3,7 +3,7 @@ const char panel[] PROGMEM=R"html(<!doctype html><html lang="pl"><meta charset=u
 *{box-sizing:border-box}body{margin:6vh auto;padding:0 20px;max-width:1060px;background:#0a1018;color:#edf3ff;font:15px system-ui}header,footer,label{display:flex;align-items:center;justify-content:space-between;gap:12px}main{display:grid;grid-template-columns:1.35fr 1fr;gap:20px}section{border:1px solid #293849;background:#101b28;padding:22px;border-radius:18px}h1{font-size:26px;letter-spacing:3px}h2{font-size:19px;margin:0 0 16px}small,p{color:#9eafc6}canvas{width:100%;image-rendering:pixelated;background:black;border:10px solid #05080b;border-radius:12px;margin:12px 0 22px}select,button{padding:10px 12px;border:1px solid #30445e;color:white;background:#192a3e;border-radius:8px;font:inherit;cursor:pointer}select{width:58%}button:hover{border-color:#60d7ff}label{margin:10px 0}b,#link{color:#6edfc7}#save{background:#75e5cf;color:#062620;font-weight:bold}footer{margin-top:22px}button:disabled{opacity:.5}@media(max-width:760px){main{grid-template-columns:1fr}}
 details{border-top:1px solid #30445e;margin-top:18px;padding:14px 0}summary{cursor:pointer;color:#75e5cf;font-weight:600}pre{white-space:pre-wrap;max-height:270px;overflow:auto}input{min-width:0;width:58%;border:1px solid #30445e;border-radius:8px;padding:9px;background:#0a1018;color:white}input[type=file]{width:100%;margin:12px 0}input[type=checkbox]{width:auto}a{color:#75e5cf}button{font-size:14px}#note{max-width:60%}#warn{color:#ffc86e}header{flex-wrap:wrap}
 </style>
-<header><h1>NEXUS <b> / </b> 5.0.1</h1><span id="link">Łączenie…</span></header>
+<header><h1>NEXUS <b> / </b> 5.1.0</h1><span id="link">Łączenie…</span></header>
 <main><section><header><h2>Wyświetlacz</h2><small>ST7789 · 240 × 135</small></header>
 <canvas width="240" height="135"></canvas><header><b id="active"></b><button id="charts">Wykresy</button><button id="flip">PC ↔</button></header>
 <p>Podgląd LCD · <span id="traffic">oczekiwanie na obraz</span> · <a href="/health" target="_blank">Diagnostyka</a><br> KEY21 przełącza komputer. Przytrzymaj 0,7–3 s, aby zmienić widok. Przytrzymaj co najmniej 3 s i puść, aby wznowić LCD.</p>
@@ -54,7 +54,7 @@ const screen=ctx.createImageData(240,135)
 function request(path,options={}){
  pendingRequests++
  const run=async()=>{
-  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),path==='/ota'?120000:5500)
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),path==='/ota'?120000:2800)
   try{
    const r=await fetch(path,{...options,cache:'no-store',signal:controller.signal})
    const data=await r.arrayBuffer()
@@ -78,21 +78,73 @@ function paint(data,format){
  if(p!==d.length)throw Error('truncated')
  ctx.putImageData(screen,0,0)
 }
+let socket,liveKey='',retryWS=0
+function disconnect(){
+ const old=socket
+ socket=null
+ if(old)old.close()
+}
+function pull(){
+ return new Promise((resolve,reject)=>{
+  if(!socket||socket.readyState>=2){
+   socket=new WebSocket('ws://'+location.hostname+':81/live')
+   socket.binaryType='arraybuffer'
+  }
+  const s=socket
+  const stop=setTimeout(fail,1800)
+  function fail(){
+   clearTimeout(stop)
+   if(socket===s)disconnect()
+   reject(Error('WS'))
+  }
+  function ask(){try{s.send(liveKey+(imageId||'00000000'))}catch{fail()}}
+  s.onerror=s.onclose=fail
+  s.onmessage=e=>{
+   clearTimeout(stop)
+   s.onerror=s.onclose=s.onmessage=null
+   resolve(e.data)
+  }
+  if(s.readyState===1)ask()
+  else s.onopen=ask
+ })
+}
+function show(data,via,start){
+ if(!(data instanceof ArrayBuffer)||data.byteLength<32)throw Error()
+ const head=new TextDecoder().decode(data.slice(0,32))
+ const layout=head.slice(0,21),n=+head[21],id=head.slice(23,31)
+ if(!/^[0-9:]{21}[01]{2}[a-f0-9]{8}R$/.test(head))throw Error()
+ if(data.byteLength>32)paint(data.slice(32),'rle')
+ else if(id!==imageId)throw Error()
+ imageId=id
+ const size=data.byteLength===32?'bez zmian':((data.byteLength-32)/1024).toFixed(1)+' KiB'
+ $('#traffic').textContent=via+' · '+Math.round(performance.now()-start)+' ms · '+size
+ period=500+250*Number(layout[11])
+ $('#charts').textContent=head[22]==='1'?'Paski':'Wykresy'
+ $('#span').textContent='Historia · '+['30 s','2 min','10 min'][+layout[18]]
+ $('#active').textContent=names[n]
+ $('#link').textContent='● Połączono'
+ if(!draft){draft=layout.split('');$('#target').selectedIndex=n;edit();$('#save').disabled=false}
+ failures=0
+}
 async function frame(){
  if(busy||paused||document.hidden||pendingRequests)return
  busy=true
  try{
- let r=await request('/preview?last='+imageId)
- if(!r.ok||r.headers.get('X-Layout')?.length!==21)throw Error()
- if(r.status!==204){
-  paint(r.data,r.headers.get('X-Format'))
-  imageId=r.headers.get('X-Image')||''
-  $('#traffic').textContent=(r.data.byteLength/1024).toFixed(1)+' KiB'
- }else if(!imageId)throw Error()
- else $('#traffic').textContent='bez zmian'
- failures=0
- period=500+250*Number(r.headers.get('X-Layout')[11]);let n=+r.headers.get('X-Page');$('#charts').textContent=r.headers.get('X-Mode')==='1'?'Paski':'Wykresy';$('#span').textContent='Historia · '+['30 s','2 min','10 min'][+r.headers.get('X-Layout')[18]];$('#active').textContent=names[n];$('#link').textContent='● Połączono'
- if(!draft){draft=r.headers.get('X-Layout').split('');$('#target').selectedIndex=n;edit();$('#save').disabled=false}
+  if(Date.now()>=retryWS){
+   try{
+    if(!liveKey)liveKey=(await request('/network')).headers.get('X-Live-Key')
+    if(liveKey?.length!==32)throw Error()
+    const start=performance.now()
+    show(await pull(),'WS',start)
+    return
+   }catch{
+    disconnect();liveKey='';imageId='';retryWS=Date.now()+10000
+   }
+  }
+  if(paused||document.hidden)return
+  const start=performance.now(),r=await request('/preview')
+  if(!r.ok)throw Error()
+  show(r.data,'HTTP',start)
  }catch{imageId='';failures=Math.min(4,failures+1);$('#link').textContent='Ponawianie połączenia…'}finally{busy=false}
 }
 async function send(body){try{let r=await request('/edit',{method:'POST',headers:{'X-Panel':'1'},body});if(r.status===400){$('#note').textContent='Zostaw min. 1 wiersz i 1 wykres w obu profilach';return}if(!r.ok)throw Error();if(body.length===21)$('#note').textContent='Zapisano';frame()}catch{$('#note').textContent='Brak potwierdzenia. Sprawdź podgląd.'}}
@@ -101,15 +153,15 @@ $('#charts').onclick=()=>send('charts');$('#flip').onclick=()=>send('flip');$('#
 async function tick(){
  const id=++generation
  clearTimeout(timer)
- if(document.hidden)return
+ if(document.hidden){disconnect();return}
  if(!paused&&!pendingRequests&&!busy){
   if(!netReady){try{await network()}catch{}}
   await frame()
  }
- if(id===generation)timer=setTimeout(tick,failures?Math.min(10000,750*2**failures):Math.max(800,period))
+ if(id===generation)timer=setTimeout(tick,failures?Math.min(10000,750*2**failures):period)
 }
 document.addEventListener('visibilitychange',tick)
-window.addEventListener('online',()=>{failures=0;tick()})
+window.addEventListener('online',()=>{failures=0;retryWS=0;tick()})
 async function guests(){
  if(!$('#vm').open||paused||document.hidden||pendingRequests)return
  try{$('#guests').textContent=await (await request('/guests',{cache:'no-store'})).text()}catch{$('#guests').textContent='Brak połączenia'}
@@ -122,6 +174,7 @@ async function network(){
  let r=await request('/network',{cache:'no-store'});if(!r.ok)return
  let [ip,gw,mask,state,mode]=(await r.text()).split(',')
  if(!ip||!gw||!mask||!mode)return
+ liveKey=r.headers.get('X-Live-Key')||''
  netReady=true;$('#apply').disabled=false
  $('#ip').value=ip;$('#gw').value=gw;$('#mask').value=mask;$('#method').selectedIndex=mode==='dhcp'?0:1;ipfields()
  if(state==='trial'){$('#network').open=true;$('#confirmIP').hidden=false;$('#apply').disabled=true;$('#warn').textContent='Adres tymczasowy · potwierdź przed upływem 120 s od restartu'}
@@ -140,7 +193,7 @@ $('#update').onclick=async()=>{
  let f=$('#file').files[0],msg=$('#otaMsg')
  if(!f||!/OTA.*[.]bin$/i.test(f.name)||f.size>1310720||new Uint8Array(await f.slice(0,1).arrayBuffer())[0]!==233){msg.textContent='Wybierz poprawny plik OTA.bin';return}
  if(!confirm('Wgrać '+f.name+' i zrestartować ESP32?'))return
- let body=new FormData();body.append('firmware',f)
+ const body=f;disconnect()
  paused=true;$('#update').disabled=true;msg.textContent='Trwa zapis…'
  try{let r=await post('/ota',body,{'X-Size':String(f.size)});if(!r.ok)throw Error()
  msg.textContent='Zapis zakończony. Trwa restart…';setTimeout(()=>location.reload(),15000)
