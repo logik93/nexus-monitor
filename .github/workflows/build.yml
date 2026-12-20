@@ -3,6 +3,8 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+env:
+  PLATFORMIO_SETTING_ENABLE_TELEMETRY: "false"
 permissions:
   contents: read
 jobs:
@@ -22,13 +24,13 @@ jobs:
           sudo apt-get install -y fonts-dejavu-core
           pip install platformio==6.1.18 Pillow==11.3.0 esptool==4.8.1
           bash build.sh
-          (cd out && zip -qr ../Nexus-5.0-Public.zip .)
+          (cd out && zip -qr ../Nexus-5.0.1-Public.zip .)
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-monitor
-          path: Nexus-5.0-Public.zip
+          path: Nexus-5.0.1-Public.zip
   release:
-    if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release v5.0.0')
+    if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release v5.0.1')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -40,4 +42,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v5.0.0 Nexus-5.0-Public.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nexus Monitor 5.0.0" --notes "IdeaSpark 135x240. Upgrade 4.2 via USB at 0x10000 without Erase all. See START.md. Public build uses DejaVu." --prerelease
+          gh release create v5.0.1 Nexus-5.0.1-Public.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nexus Monitor 5.0.1" --notes "IdeaSpark 135x240. Upgrade 5.0 via OTA, 4.2 via USB at 0x10000 without Erase all. See START.md. Public build uses DejaVu." --prerelease

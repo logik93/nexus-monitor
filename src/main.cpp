@@ -7,7 +7,7 @@ TFT_eSPI tft;
 #include "config.h"
 #include "glyphs.h"
 #include "panel.h"
-WebServer web(80);
+#include "transport.h"
 Preferences prefs;
 uint16_t *fb;
 int dataSet[3][13];
@@ -101,6 +101,7 @@ uint32_t keyCount=0;
 
 int bl=HIGH;
 void displayFrame(){
+ dirtyFrame=true;
  if(!lcd)return;
  tft.pushImage(0,0,240,135,fb);
 }
@@ -136,7 +137,7 @@ bool auth(){if(web.authenticate("admin",ADMIN_PASS.c_str()))return true;web.requ
 void flip(){page=1-page;lastPage=millis();draw();}
 void setup(){
  Serial.begin(115200);delay(250);
- Serial.printf("NEXUS IDEASPARK 5.0 reset=%d\n",int(esp_reset_reason()));
+ Serial.printf("NEXUS IDEASPARK 5.0.1 reset=%d\n",int(esp_reset_reason()));
  pinMode(21,INPUT_PULLUP);fb=(uint16_t*)malloc(64800);if(!fb)abort();
  prefs.begin("nexus",false);cfg=prefs.isKey("layout")?prefs.getString("layout"):"0134001341020303";
  if(cfg.length()==16)cfg+="11190";
@@ -177,8 +178,8 @@ void setup(){
  else Serial.println("ERROR");
  }delay(10);}
  }
- WiFi.onEvent([](WiFiEvent_t,WiFiEventInfo_t info){Serial.printf("DISCONNECT reason=%d\n",info.wifi_sta_disconnected.reason);},ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
- Serial.println("WiFi connecting");WiFi.mode(WIFI_STA);networkBoot();WiFi.setAutoReconnect(true);WiFi.begin(WIFI_NAME.c_str(),WIFI_PASS.c_str());
+ WiFi.onEvent([](WiFiEvent_t,WiFiEventInfo_t info){reasonCode=info.wifi_sta_disconnected.reason;wifiDrops++;Serial.printf("DISCONNECT reason=%d\n",info.wifi_sta_disconnected.reason);},ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+ Serial.println("WiFi connecting");WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setSleep(false);networkBoot();WiFi.setAutoReconnect(false);WiFi.begin(WIFI_NAME.c_str(),WIFI_PASS.c_str());
  const char* headers[]={"X-Key","X-Panel","X-Size"};web.collectHeaders(headers,3);adminRoutes();Serial.println(signature);
  web.on("/push",HTTP_POST,[]{
  if(web.header("X-Key")!=PUSH_KEY)return web.send(403);
@@ -191,12 +192,12 @@ void setup(){
  for(int val:a)if(val< -1||val>4000000)return web.send(400);
  if(id==1){int pos=body.indexOf(10);guestList=pos<0?String(""):body.substring(pos+1);}
  memcpy(dataSet[id],a,sizeof a);seen[id]=millis();web.sendHeader("X-Rate",String(rate()));web.send(200,"text/plain","ok");});
- web.on("/",[]{if(auth())web.send_P(200,"text/html; charset=utf-8",panel);});
+ web.on("/",[]{if(!auth())return;web.sendHeader("Cache-Control","no-store");web.send_P(200,"text/html; charset=utf-8",panel);});
  web.on("/guests",HTTP_GET,[]{if(!auth())return;
  if(!live(1)||dataSet[1][9]<0)return web.send(503,"text/plain","Brak aktualnych danych z hosta");
  web.send(200,"text/plain",String("VM ")+dataSet[1][9]+"/"+dataSet[1][10]+"   LXC "+dataSet[1][11]+"/"+dataSet[1][12]+"\n"+guestList);});
- web.on("/frame",[]{if(!auth())return;web.sendHeader("Cache-Control","no-store");web.sendHeader("X-Layout",cfg);web.sendHeader("X-Mode",charts?"1":"0");web.sendHeader("X-Page",String(page));
- web.setContentLength(64800);web.send(200,"application/octet-stream","");web.client().write((uint8_t*)fb,64800);});
+ web.on("/preview",[]{if(!auth())return;web.sendHeader("Cache-Control","no-store");web.sendHeader("X-Layout",cfg);web.sendHeader("X-Mode",charts?"1":"0");web.sendHeader("X-Page",String(page));
+ preview(fb);});
  web.on("/edit",HTTP_POST,[]{if(!auth())return;if(web.header("X-Panel")!="1")return web.send(403);
  String v=web.arg("plain");if(v=="flip")flip();else if(v=="charts"){charts=!charts;draw();}else{
  if(!validLayout(v))return web.send(400);
@@ -204,15 +205,15 @@ void setup(){
  web.send(200,"text/plain","ok");});
  web.on("/check",HTTP_GET,[]{if(web.header("X-Key")!=PUSH_KEY)return web.send(403); web.send(200,"text/plain",live(0)?"WIN LIVE":"NEXUS READY");});
  web.on("/health",HTTP_GET,[]{
- char msg[300];
- snprintf(msg,sizeof(msg),"NEXUS OK v5.0 up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu",millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4);
+ char msg[430];
+ snprintf(msg,sizeof(msg),"NEXUS OK v5.0.1 up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu rssi=%d drops=%u reason=%u retries=%u starts=%u idle=%u frameErrors=%u heap=%u minHeap=%u",millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4,WiFi.RSSI(),wifiDrops,reasonCode,reconnects,restartsHTTP,idleClosed,frameErrors,ESP.getFreeHeap(),ESP.getMinFreeHeap());
  web.sendHeader("Cache-Control","no-store");web.send(200,"text/plain",msg);});
  web.on("/lcd",HTTP_POST,[]{if(!auth())return;if(web.header("X-Panel")!="1")return web.send(403);
  initLCD();lcd=true;bl=HIGH;draw();web.send(200,"text/plain","OK");});
  monitorKeys();Serial.println("Routes ready");
 }
 void loop(){
- static uint32_t last,retry;static bool connected=false;
+ static uint32_t last;
  bool act=false;uint32_t duration=0;
  portENTER_CRITICAL(&keyLock);
  if(pending&&digitalRead(21)&&digitalRead(4)&&millis()-upAt>=70){
@@ -232,12 +233,11 @@ void loop(){
    Serial.printf("KEY ms=%lu low21=%lu low4=%lu page=%d\n",(unsigned long)duration,(unsigned long)edges21,(unsigned long)edges4,page);
  }
  uint32_t now=millis();
- if(WiFi.status()==WL_CONNECTED){if(!connected){web.begin();Serial.println(WiFi.localIP());connected=true;}web.handleClient();}
- else {if(connected){web.stop();connected=false;retry=now;}if(now-retry>20000){retry=now;WiFi.reconnect();}}
+ serviceNetwork();
  static uint32_t report=0;
  if(now-report>3000){
  report=now;
- Serial.printf("up=%lu wifi=%d IP=%s http=%d lcd=%d BL=%d heap=%u\n",now/1000,int(WiFi.status()),WiFi.localIP().toString().c_str(),connected,lcd,bl,ESP.getFreeHeap());
+ Serial.printf("up=%lu wifi=%d IP=%s http=%d lcd=%d BL=%d heap=%u\n",now/1000,int(WiFi.status()),WiFi.localIP().toString().c_str(),WiFi.status()==WL_CONNECTED,lcd,bl,ESP.getFreeHeap());
  }
  if(trial&&millis()-trialStart>120000)ESP.restart();
  static bool wasLive=false;

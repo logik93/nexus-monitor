@@ -1,8 +1,8 @@
-# Nexus Monitor 5.0.0
+# Nexus Monitor 5.0.1
 
 Monitor Windows 11 i Proxmoxa na IdeaSpark ESP32-WROOM-32 z ekranem ST7789 135 × 240. Panel WWW i historia pomiarów działają na płytce.
 
-**[Instalacja i aktualizacja z 4.2](START.md)** · [Pliki wydania](downloads/) · [Punkt powrotu 4.2](https://github.com/logik93/nexus-monitor/tree/recovery-4.2)
+**[Instalacja i aktualizacja z 4.2](START.md)** · [Pliki wydania](https://github.com/logik93/nexus-monitor/releases/tag/v5.0.1) · [Punkt powrotu 4.2](https://github.com/logik93/nexus-monitor/tree/recovery-4.2)
 
 ![Symulacja dashboardu z opcjonalnym fontem Sony Sketch EF](Nexus-test.png)
 

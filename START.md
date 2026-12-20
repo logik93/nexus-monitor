@@ -1,11 +1,19 @@
-# Nexus Monitor 5.0.0 • IdeaSpark ESP32 135 × 240
+# Nexus Monitor 5.0.1 • IdeaSpark ESP32 135 × 240
+
+## Aktualizacja z 5.0
+
+W panelu otwórz Aktualizacja firmware przez Wi-Fi i wgraj plik OTA z wydania 5.0.1. Po restarcie użyj Ctrl+F5. Usługi i konfiguracja pozostają bez zmian.
+
+Podgląd przesyła tylko zmienione obrazy, stosuje kompresję RLE i wstrzymuje pobieranie w tle. Odstęp po odpowiedzi wynosi minimum 800 ms. LCD zachowuje własny interwał. ESP32 ponawia połączenie z Wi-Fi i uruchamia serwer po odzyskaniu adresu. Wyłączenie uśpienia radia może zwiększyć pobór prądu.
+
+Po awarii sprawdź /health. Porównaj up (czas pracy), drops (rozłączenia), reason (ostatni kod Wi-Fi), rssi (dBm), retries (próby odzyskania sieci), starts (starty HTTP), idle (zamknięte bezczynne połączenia) i frameErrors (błędy wysyłania obrazu).
 
 ## Aktualizacja z działającej wersji 4.2
 
 1. Nie usuwaj działających usług. Zanotuj adres ESP32 i zapisz układ. Rozpakuj ZIP. Sony oznacza wersję osobistą, Public używa DejaVu Sans Bold.
 2. Pierwszą aktualizację wykonaj przez USB, ponieważ 4.2 nie ma odbiornika OTA. Zamknij monitor portu COM. W Chrome lub Edge otwórz [ESP Tool](https://espressif.github.io/esptool-js/). Wybierz 115200, Connect i port CH340.
 3. Wybierz dokładnie jeden plik **OTA-0x10000.bin** z odpowiednim prefiksem. Wpisz **0x10000**, wyłącz **Erase all**, pozostałe parametry Keep. Kliknij Program. Po sukcesie rozłącz port i krótko naciśnij EN bez trzymania KEY21. Układ 4.2 zostanie zaimportowany. Adres 0x10000 dotyczy aktualizacji z poprzedniego obrazu 4.2 uruchamianego z pierwszej partycji.
-4. Odśwież panel przez Ctrl+F5. Pod adresem /health powinno być NEXUS OK v5.0. Agent 4.2 nadal wysyła podstawowe statystyki. Aktualizuj usługi dla nowych czujników.
+4. Odśwież panel przez Ctrl+F5. Pod adresem /health powinno być NEXUS OK v5.0.1. Agent 4.2 nadal wysyła podstawowe statystyki. Aktualizuj usługi dla nowych czujników.
 5. Na laptopie uruchom wypakowany Nexus-Setup.exe jako administrator. Zamknij services.msc. Wybierz **3** i Enter przy pytaniu o IP. Instalator odczytuje klucz dotychczasowej usługi win, weryfikuje odpowiedź płytki i ponownie instaluje usługę NexusMonitor z autostartem. Instalator i agenci są niepodpisani. Sprawdź SHA256SUMS.txt przed instalacją. Oczekuj RUNNING i WIN LIVE.
 
 ## Pierwsze uruchomienie lub odzyskiwanie
