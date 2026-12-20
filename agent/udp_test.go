@@ -1,0 +1,47 @@
+package main
+
+import (
+	"os"
+	"testing"
+	"time"
+)
+
+func TestUDPRecovery(t *testing.T) {
+	if os.Getenv("TEST_UDP") != "1" {
+		t.Skip("requires local ESP32 receiver simulator")
+	}
+	d := datagram{}
+	d.offer("0001020304050607")
+	addr := "127.0.0.1:49753"
+	body := "26,3128,-1,17,50,45,8192,31,32768"
+	if d.exchange(addr, "test-key", body) != 750 {
+		t.Fatal("first ACK")
+	}
+	d.seq = 0
+	if d.exchange(addr, "test-key", body) != 0 {
+		t.Fatal("duplicate accepted")
+	}
+	if d.exchange(addr, "wrong-key", body) != 0 {
+		t.Fatal("invalid tag accepted")
+	}
+	d.seq = 1
+	if d.exchange(addr, "test-key", body) != 750 {
+		t.Fatal("next ACK")
+	}
+	if d.try([]string{"127.0.0.1", "test-key"}, body) != 0 || d.token != nil || time.Until(d.next) < 9*time.Second {
+		t.Fatal("fallback")
+	}
+}
+func TestRadioView(t *testing.T) {
+	if !setRadio("211 1\nAP\nPHY\nUDP\nTEST") || !radioTest || radioCfg[0] != 2 {
+		t.Fatal("config")
+	}
+	tab = 3
+	admin()
+	if at(67, 558) != "confirmRadio" {
+		t.Fatal("no confirm")
+	}
+	if setRadio("392 1") {
+		t.Fatal("invalid accepted")
+	}
+}

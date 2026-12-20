@@ -46,7 +46,7 @@ func traySetup(enable bool) {
 	fi, e := os.Lstat(base)
 	check(e)
 	need(fi.IsDir() && fi.Mode()&os.ModeSymlink == 0, "Nieprawidlowy katalog")
-	path := filepath.Join(base, "Nexus-5.3.0.exe")
+	path := filepath.Join(base, "Nexus-5.3.2.exe")
 	if b, _ := os.ReadFile(path); !bytes.Equal(b, agent) {
 		tmp, e := os.CreateTemp(base, "tray-")
 		check(e)

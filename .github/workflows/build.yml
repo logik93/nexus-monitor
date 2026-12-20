@@ -25,13 +25,14 @@ jobs:
           pip install platformio==6.1.18 Pillow==11.3.0 esptool==4.8.1
           g++ -std=c++17 tests/codec.cpp -o /tmp/test-codec && /tmp/test-codec
           bash build.sh
-          (cd out && zip -qr ../Nexus-5.3.0-Public.zip .)
+          (cd out && sha256sum -c SHA256SUMS.txt && test -s Nexus-5.3.2.exe && test -s Nexus-5.3.2-Public-OTA-0x10000.bin)
+          (cd out && zip -qr ../Nexus-5.3.2-Public.zip .)
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-monitor
-          path: Nexus-5.3.0-Public.zip
+          path: Nexus-5.3.2-Public.zip
   release:
-    if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release v5.3.0')
+    if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release v5.3.2')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -43,4 +44,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v5.3.0 Nexus-5.3.0-Public.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nexus Monitor 5.3.0" --notes "IdeaSpark 135x240. Windows x64 Nexus-5.3.0.exe. Native Win32 UI and tray. No firmware upgrade required for ESP32 v5.1 or 5.2, 4.2 via USB at 0x10000 without Erase all. See START.md. Public build uses DejaVu." --prerelease
+          gh release create v5.3.2 Nexus-5.3.2-Public.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nexus Monitor 5.3.2" --notes "Windows x64 i ESP32 IdeaSpark 135 × 240. Telemetria UDP z potwierdzeniami i powrotem do HTTP, niezależny ping i profile Wi-Fi z automatycznym cofnięciem po 120 s. Zaktualizuj firmware OTA i agenta Windows zgodnie z START.md. Wydanie publiczne używa DejaVu. Wciąż mogą wystąpić przerwy transmisji bez rozłączenia Wi-Fi. Używaj wyłącznie w zaufanej sieci lokalnej. EXE bez podpisu cyfrowego." --latest
+          gh release view v5.3.2 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets,url --jq '. | select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.name == "Nexus-5.3.2-Public.zip" and .size > 0) | .url' | grep -F 'Nexus-5.3.2-Public.zip'

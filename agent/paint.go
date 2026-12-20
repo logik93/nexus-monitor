@@ -153,8 +153,8 @@ func btn(x, y, w, h int, id, label string, active bool) {
 	text(x+(w-size(label, n))/2, y+(h-17)/2, label, n, c)
 }
 
-var metrics = []string{"CPU", "RAM", "GPU", "GPU TEMP", "CPU TEMP", "VRAM", "ESP32"}
-var accents = []uint32{0xbf90ff, mint, 0x68cfff, gold, red, 0x99acff, 0x67dcd8}
+var metrics = []string{"CPU", "RAM", "GPU", "GPU TEMP", "CPU TEMP", "VRAM", "ESP32", "PING"}
+var accents = []uint32{0xbf90ff, mint, 0x68cfff, gold, red, 0x99acff, 0x67dcd8, 0x90d58f}
 var selected = [2]int{0, 1}
 var samples []Status
 var current Status
@@ -183,8 +183,18 @@ func format(s Status, id int) (string, int) {
 	case 5:
 		v = s.Used
 		m = s.VRAM
+	case 7:
+		v = s.PingMs
+		m = 250
+		suf = " ms"
+		if s.Pings == 0 {
+			v = -1
+		}
 	case 6:
 		v = int(s.HTTPMs)
+		if s.Transport == "UDP" {
+			v = int(s.UDPms)
+		}
 		m = 500
 		suf = " ms"
 		if s.Code != 200 {
@@ -261,7 +271,7 @@ func statusColor() (string, uint32, int) {
 func compact() {
 	begin(404, 422)
 	text(20, 16, "N E X U S", 2, fg)
-	text(113, 16, "/  5.3", 2, mint)
+	text(113, 16, "/  5.3.2", 2, mint)
 	label, c, _ := statusColor()
 	right(383, 16, "•  "+label, 2, c)
 	panel(15, 51, 374, 297, black)
@@ -336,7 +346,7 @@ func admin() {
 	text(141, 22, "/  ADMINISTRACJA", 2, mint)
 	right(810, 23, fields[0], 1, muted)
 	btn(828, 13, 105, 34, "back", "Wyloguj", false)
-	for i, s := range []string{"Wyświetlacz", "Usługa i aktualizacje", "Diagnostyka"} {
+	for i, s := range []string{"Wyświetlacz", "Usługa i aktualizacje", "Diagnostyka", "Sieć i UDP"} {
 		btn(20+211*i, 65, 201, 36, fmt.Sprint("tab", i), s, tab == i)
 	}
 	if tab == 0 {
@@ -365,6 +375,8 @@ func admin() {
 		}
 		btn(566, 570, 134, 34, "reset", "Cofnij zmiany", false)
 		btn(710, 570, 209, 34, "save", "Zapisz układ", true)
+	} else if tab == 3 {
+		radioView()
 	} else if tab == 1 {
 		panel(20, 116, 914, 503, card)
 		text(42, 138, "Windows 11   /   NexusMonitor", 3, fg)
@@ -379,17 +391,83 @@ func admin() {
 	} else {
 		panel(20, 116, 914, 503, card)
 		text(40, 135, "Dziennik Windows", 3, fg)
-		text(40, 183, fmt.Sprintf("Wysłane  %d      Błędy  %d      Ponowienia  %d      HTTP  %d ms      Maks.  %d ms", current.Sent, current.Failed, current.Retries, current.HTTPMs, current.MaxMs), 1, mint)
-		text(40, 215, fmt.Sprintf("Odczyt CPU  %d ms     RAM  %d ms     GPU  %d ms", current.CPUMs, current.RAMMs, current.GPUMs), 1, muted)
+		v := current
+		if v.Sent < baseline.Sent || v.Pings < baseline.Pings {
+			baseline = Status{}
+		}
+		text(40, 175, fmt.Sprintf("Tryb  %s     Wysłane  %d     Błędy  %d     Ponowienia  %d     Ostatni HTTP  %d ms", v.Transport, v.Sent-baseline.Sent, v.Failed-baseline.Failed, v.Retries-baseline.Retries, v.HTTPMs), 1, mint)
+		text(40, 204, fmt.Sprintf("UDP  %d OK  /  %d bez ACK     UDP  %d ms     Ping  %s     Brak ICMP  %d z %d", v.UDPok-baseline.UDPok, v.UDPmiss-baseline.UDPmiss, v.UDPms, pingText(v), v.PingFails-baseline.PingFails, v.Pings-baseline.Pings), 1, fg)
+		text(40, 232, fmt.Sprintf("CPU  %d ms     RAM  %d ms     GPU  %d ms     Maks. HTTP od startu  %d ms", v.CPUMs, v.RAMMs, v.GPUMs, v.MaxMs), 1, muted)
+		btn(686, 557, 218, 37, "clear", "Zeruj liczniki widoku", false)
 		for i, s := range current.Events {
-			if i > 11 {
+			if i > 10 {
 				break
 			}
-			text(40, 251+i*24, s, 1, fg)
+			text(40, 269+i*24, s, 1, fg)
 		}
 		btn(40, 557, 200, 37, "export", "Zapisz raport", false)
 		btn(256, 557, 202, 37, "health", "Stan ESP32", false)
 		btn(472, 557, 200, 37, "guests", "VM i kontenery", false)
 	}
 	text(22, 638, notice, 1, mint)
+}
+
+var radioCfg [3]int
+var radioReady, radioTest bool
+var radioInfo []string
+var baseline Status
+
+func setRadio(data string) bool {
+	lines := strings.Split(data, "\n")
+	h := lines[0]
+	if len(h) != 5 || h[0]-48 > 2 || h[1]-48 > 1 || h[2]-48 > 1 || h[3] != ' ' || h[4]-48 > 1 {
+		return false
+	}
+	for i := range radioCfg {
+		radioCfg[i] = int(h[i] - 48)
+	}
+	radioReady = true
+	radioTest = h[4] == '1'
+	radioInfo = lines[1:]
+	return true
+}
+
+var radioLabels = [][]string{{"Domyślny", "b/g/n • 20 MHz", "b/g • 20 MHz"}, {"Sterownik", "19,5 dBm"}, {"HTTP", "UDP + HTTP"}}
+
+func radioView() {
+	panel(20, 116, 914, 503, card)
+	text(42, 138, "Sieć  /  ESP32", 3, fg)
+	btn(727, 131, 185, 34, "readRadio", "Odczytaj z ESP32", false)
+	if !radioReady {
+		text(42, 206, "Wymagany firmware 5.3.2. Po aktualizacji kliknij Odczytaj z ESP32.", 1, muted)
+		return
+	}
+	for i, v := range []string{"Tryb Wi-Fi", "Limit mocy TX", "Telemetria Windows"} {
+		x := 42 + 294*i
+		text(x, 192, v, 1, muted)
+		btn(x, 218, 276, 40, fmt.Sprint("radio", i), radioLabels[i][radioCfg[i]], false)
+	}
+	for i, s := range radioInfo {
+		if i > 3 {
+			break
+		}
+		text(42, 291+i*33, s, 1, mint)
+	}
+	text(42, 447, "Test trwa 120 sekund od restartu. Bez potwierdzenia ESP32 przywróci poprzedni profil.", 1, fg)
+	text(42, 477, "Po restarcie kliknij Odczytaj z ESP32. Zmieniaj jeden parametr na próbę.", 1, muted)
+	if radioTest {
+		btn(42, 538, 241, 42, "confirmRadio", "Potwierdź ustawienia", true)
+		btn(305, 538, 220, 42, "undoRadio", "Cofnij test", false)
+	} else {
+		btn(42, 538, 245, 42, "testRadio", "Testuj i uruchom ponownie", true)
+	}
+}
+func pingText(v Status) string {
+	if v.Pings == 0 {
+		return "–"
+	}
+	if v.PingMs < 0 {
+		return "timeout"
+	}
+	return fmt.Sprint(v.PingMs, " ms")
 }

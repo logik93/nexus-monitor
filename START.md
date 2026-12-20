@@ -1,28 +1,36 @@
-# NEXUS 5.3.0 dla Windows • firmware 5.2.0
+# NEXUS 5.3.2 dla Windows • firmware 5.3.2
 
-NEXUS Monitor 5.3.0 • Windows 11 x64
+NEXUS Monitor 5.3.2 • Windows 11 x64
 
-1. Zamknij starą ikonę Nexus-Tray 5.2 prawym przyciskiem. Pozostaw usługę Windows. Rozpakuj ZIP. Uruchom Nexus-5.3.0.exe jako zwykły użytkownik. Aplikacja zawiera własny interfejs Win32 i agenta. Do działania nie potrzebuje przeglądarki, WebView, PowerShell ani instalacji środowiska uruchomieniowego.
+1. Zamknij poprzednią ikonę NEXUS prawym przyciskiem. Pozostaw usługę Windows. Rozpakuj ZIP. Uruchom Nexus-5.3.2.exe jako zwykły użytkownik. Aplikacja zawiera własny interfejs Win32 i agenta. Do działania nie potrzebuje przeglądarki, WebView, PowerShell ani instalacji środowiska uruchomieniowego.
 
 2. Małe okno pokazuje CPU i RAM. Kliknij wykres, aby wybrać inną wartość. Wybór jest zapisywany w profilu użytkownika. Linia pokazuje ostatnie 60 sekund od startu aplikacji. LOKALNIE oznacza odczyty z laptopa bez potwierdzenia połączenia przez usługę 5.3. GPU wymaga nvidia-smi, temperatura CPU opcjonalnego LibreHardwareMonitor na 127.0.0.1:8085.
 
-3. Kliknij Administracja. Sprawdź IP swojej płytki, podaj login admin i hasło do panelu ESP32. Możesz wkleić hasło skrótem Ctrl+V. Klucz agenta jest osobnym sekretem. Logowanie wymaga działającego ESP32 z firmware 5.1 lub 5.2. Używaj zaufanej sieci lokalnej. Połączenie HTTP z ESP32 nie jest szyfrowane. Aplikacja nie zapisuje hasła na dysku.
+3. Kliknij Administracja. Sprawdź IP swojej płytki, podaj login admin i hasło do panelu ESP32. Możesz wkleić hasło skrótem Ctrl+V. Klucz agenta jest osobnym sekretem. Logowanie wymaga działającego ESP32 z firmware od 5.1. Używaj zaufanej sieci lokalnej. Połączenie HTTP z ESP32 nie jest szyfrowane. Aplikacja nie zapisuje hasła na dysku.
 
-4. Wybierz Usługa i aktualizacje → Aktualizuj agenta i potwierdź UAC. Dotychczasowa usługa NexusMonitor z Program Files zachowa konfigurację. EXE zostanie skopiowany do katalogu usługi i jako aplikacja uruchamiana po zalogowaniu. Kopia poprzedniego pliku usługi pozwala wrócić przez Przywróć wersję. Jeśli usługa jeszcze nie istnieje, wybierz Pierwsza instalacja i podaj IP oraz 32-znakowy klucz agenta. W systemowym oknie konfiguracji pole nazwy użytkownika służy do wpisania IP, a hasło to klucz agenta. Autostart ikony obejmuje wszystkich użytkowników komputera. Po aktualizacji odczekaj kilka sekund.
+4. Jeśli ESP32 ma starsze firmware 5.1–5.3.1, wybierz Usługa i aktualizacje → Wgraj firmware OTA i wskaż Nexus-5.3.2-Public-OTA-0x10000.bin. Poczekaj na restart i zaloguj się ponownie. Wybierz Usługa i aktualizacje → Aktualizuj agenta i potwierdź UAC. Dotychczasowa usługa NexusMonitor z Program Files zachowa konfigurację. EXE zostanie skopiowany do katalogu usługi i jako aplikacja uruchamiana po zalogowaniu. Kopia poprzedniego pliku usługi pozwala wrócić przez Przywróć wersję. Jeśli usługa jeszcze nie istnieje, wybierz Pierwsza instalacja i podaj IP oraz 32-znakowy klucz agenta. W systemowym oknie konfiguracji pole nazwy użytkownika służy do wpisania IP, a hasło to klucz agenta. Autostart ikony obejmuje wszystkich użytkowników komputera. Po aktualizacji odczekaj kilka sekund.
 
-5. Wyświetlacz pozwala zmieniać profil, wiersze, wykresy, jasność, kolor, odstęp odświeżania i rozmiar tekstu. Kliknij Zapisz układ. PC ↔ przełącza fizyczny ekran. Diagnostyka pozwala zapisać lokalny raport JSON i sprawdzić ESP32. Wgranie OTA jest opcjonalne. Wersja 5.3 dotyczy aplikacji Windows. Nie jest potrzebne ponowne flashowanie ani aktualizacja Proxmoxa.
+5. Wyświetlacz pozwala zmieniać profil, wiersze, wykresy, jasność, kolor, odstęp odświeżania i rozmiar tekstu. Kliknij Zapisz układ. PC ↔ przełącza fizyczny ekran. Diagnostyka pozwala zapisać lokalny raport JSON i sprawdzić ESP32. Nie trzeba aktualizować Proxmoxa.
 
 6. Wyloguj, Esc lub zamknięcie dużego panelu przywraca małe okno. Minimalizacja ukrywa aplikację w zasobniku i kończy sesję administracyjną. Sesja wygasa po 10 minutach bezczynności. Zamknięcie małego okna ukrywa je w zasobniku. Kliknij ikonę N, aby je przywrócić. Prawy przycisk → Zakończ aplikację zamyka interfejs, a usługa nadal może wysyłać pomiary. Po zalogowaniu do Windows ikona startuje w tle.
 
 Aktualizacja z kolejnego wydania wymaga zamknięcia dotychczasowej ikony, uruchomienia nowego EXE i wybrania Aktualizuj agenta. Program nie pobiera ani nie uruchamia aktualizacji samodzielnie.
 
-Wersja testowa bez podpisu cyfrowego. Sprawdzono kompilację x64 i testy programowe. Działanie zasobnika, usługi, UAC, logowania i OTA wymaga sprawdzenia na urządzeniach.
+Pliki EXE bez podpisu cyfrowego. Sprawdzono kompilację x64 i testy programowe. Działanie zasobnika, usługi, UAC, logowania i OTA wymaga sprawdzenia na urządzeniach.
+
+## Sieć i UDP
+
+Windows i ESP32 5.3.2 negocjują sesję przez HTTP. Agent wysyła numerowane pomiary UDP na port 49753. Jeśli przez 450 ms nie odbierze prawidłowego potwierdzenia, przechodzi na HTTP i po 10 sekundach ponawia negocjację. Proxmox i VM pozostają przy HTTP. Używaj tylko zaufanej sieci lokalnej. Nie przekierowuj portów do Internetu.
+
+W Administracji wybierz Sieć i UDP → Odczytaj z ESP32. Zmień jeden parametr i wybierz Testuj i uruchom ponownie. Po restarcie odczytaj ustawienia i potwierdź w ciągu 120 sekund. Bez potwierdzenia urządzenie przywróci poprzedni profil. Dotyczy to ustawień radiowych i transportu, nie cofania firmware.
+
+Diagnostyka pokazuje brak potwierdzeń UDP i niezależne wyniki ping co 2 s. Brak ACK nie rozstrzyga, czy zaginęła próbka, czy odpowiedź. Przerwy mogą wystąpić nawet przy zerowym liczniku rozłączeń Wi-Fi. Zerowanie liczników widoku nie usuwa historii raportu.
 
 ## Jak odczytać diagnostykę
 
-DELAY sygnalizuje 4 s bez próbki, OFFLINE oznacza 12 s lub brak pierwszej próbki. Laptop liczy czas od odpowiedzi, ESP od odebrania pomiaru. Jeśli problem wróci, zapisz raport lokalny oraz /health w tym samym czasie. Podczas uśpienia laptopa przerwa jest oczekiwana. Temperatura CPU jest opcjonalna i wymaga lokalnego serwera LibreHardwareMonitor na 127.0.0.1:8085. GPU korzysta z nvidia-smi. Limity czasu to 1,2 s dla LHM, 1,5 s dla GPU i 1,5 s na próbę wysłania. Przy awarii sieci lub błędzie serwera agent ponawia próbę raz po 180 ms z najnowszym odczytem Windows.
+DELAY sygnalizuje 4 s bez próbki, OFFLINE oznacza 12 s lub brak pierwszej próbki. Laptop liczy czas od odpowiedzi, ESP od odebrania pomiaru. Jeśli problem wróci, zapisz raport lokalny oraz /health w tym samym czasie. Podczas uśpienia laptopa przerwa jest oczekiwana. Temperatura CPU jest opcjonalna i wymaga lokalnego serwera LibreHardwareMonitor na 127.0.0.1:8085. GPU korzysta z nvidia-smi. Limity czasu to 1,2 s dla LHM, 1,5 s dla GPU i 1,5 s na próbę wysłania HTTP. Przy awarii sieci lub błędzie serwera agent ponawia próbę raz po 180 ms z najnowszym odczytem Windows.
 
-Panel i agenci używają HTTP na porcie 80. Podgląd działa w osobnym zadaniu WebSocket na porcie 81. W sieci lokalnej udostępnij oba porty tylko zaufanym urządzeniom. Po utracie WebSocketu panel próbuje pobierać obraz przez HTTP, a po 10 sekundach wraca do próby WS. Pod podglądem widać transport, czas odpowiedzi z dekodowaniem i rozmiar danych obrazu. Kolejne żądanie wysyłane jest po ustawionym interwale 500–2000 ms. W tle przeglądarka wstrzymuje podgląd.
+Panel WWW i starsi agenci używają HTTP na porcie 80. Podgląd działa w osobnym zadaniu WebSocket na porcie 81. W sieci lokalnej udostępnij oba porty tylko zaufanym urządzeniom. Po utracie WebSocketu panel próbuje pobierać obraz przez HTTP, a po 10 sekundach wraca do próby WS. Pod podglądem widać transport, czas odpowiedzi z dekodowaniem i rozmiar danych obrazu. Kolejne żądanie wysyłane jest po ustawionym interwale 500–2000 ms. W tle przeglądarka wstrzymuje podgląd.
 
 Przy zacięciu zapisz /health przed restartem, a następnie ponownie po powrocie połączenia.
 
@@ -36,7 +44,7 @@ Przy zacięciu zapisz /health przed restartem, a następnie ponownie po powrocie
 1. Nie usuwaj działających usług. Zanotuj adres ESP32 i zapisz układ. Rozpakuj ZIP. Sony oznacza wersję osobistą, Public używa DejaVu Sans Bold.
 2. Pierwszą aktualizację wykonaj przez USB, ponieważ 4.2 nie ma odbiornika OTA. Zamknij monitor portu COM. W Chrome lub Edge otwórz [ESP Tool](https://espressif.github.io/esptool-js/). Wybierz 115200, Connect i port CH340.
 3. Wybierz dokładnie jeden plik **OTA-0x10000.bin** z odpowiednim prefiksem. Wpisz **0x10000**, wyłącz **Erase all**, pozostałe parametry Keep. Kliknij Program. Po sukcesie rozłącz port i krótko naciśnij EN bez trzymania KEY21. Układ 4.2 zostanie zaimportowany. Adres 0x10000 dotyczy aktualizacji z poprzedniego obrazu 4.2 uruchamianego z pierwszej partycji.
-4. Odśwież panel przez Ctrl+F5. Pod adresem /health powinno być NEXUS OK v5.2.0. Agent 4.2 nadal wysyła podstawowe statystyki. Aktualizuj usługi dla nowych czujników.
+4. Odśwież panel przez Ctrl+F5. Pod adresem /health powinno być NEXUS OK v5.3.2. Agent 4.2 nadal wysyła podstawowe statystyki. Aktualizuj usługi dla nowych czujników.
 5. Na laptopie uruchom wypakowany Nexus-USB.exe jako administrator. Zamknij services.msc. Wybierz **3** i Enter przy pytaniu o IP. Instalator odczytuje klucz dotychczasowej usługi win, weryfikuje odpowiedź płytki i ponownie instaluje usługę NexusMonitor z autostartem. Instalator i agenci są niepodpisani. Sprawdź SHA256SUMS.txt przed instalacją. Oczekuj RUNNING i WIN LIVE.
 
 ## Pierwsze uruchomienie lub odzyskiwanie
@@ -82,4 +90,4 @@ Po przejściu na 5.0 otwórz Aktualizacja firmware przez Wi-Fi. Sprawdź sumę S
 
 Powrót do 4.2 bez wcześniejszych aktualizacji przez Wi-Fi jest możliwy przez USB z pliku 4.2 pod 0x10000, bez Erase all. Po zmianie aktywnej partycji przez OTA użyj pełnego obrazu ratunkowego 4.2 pod 0x0, co wymaga ponownej konfiguracji. Pliki 4.2 z fontem Sony są w osobistej paczce. Nie publikuj ich bez odpowiedniej licencji.
 
-Wersja testowa. Sprawdzono kompilację i testy programowe. Pierwsze uruchomienie na docelowej płytce, OTA, jasność, zmiana IP i integracje usług wymagają weryfikacji sprzętowej.
+Sprawdzono kompilację i testy programowe. Pierwsze uruchomienie na docelowej płytce, OTA, jasność, zmiana IP i integracje usług wymagają weryfikacji sprzętowej.

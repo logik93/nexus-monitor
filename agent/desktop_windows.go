@@ -164,6 +164,8 @@ func logout() {
 	session++
 	view = 0
 	tab = 0
+	radioReady = false
+	radioInfo = nil
 	focus = ""
 	hover = ""
 	busy = false
@@ -194,6 +196,8 @@ func networkJob(op string, body []byte) {
 		r := result{generation: gen, op: op}
 		path := "/" + op
 		switch op {
+		case "readRadio", "testRadio", "confirmRadio", "undoRadio":
+			path = "/radio"
 		case "login":
 			path = "/preview"
 		case "save", "flip", "charts":
@@ -249,6 +253,19 @@ func receiveResult() {
 				if strings.HasPrefix(notice, "Brak odpowiedzi") {
 					notice = "Połączono z ESP32"
 				}
+			case "readRadio":
+				if setRadio(r.data) {
+					notice = "Odczytano ustawienia ESP32."
+				} else {
+					notice = "Nieznany format odpowiedzi."
+				}
+			case "testRadio", "undoRadio":
+				radioReady = false
+				notice = "Restart ESP32. Za kilka sekund odczytaj ustawienia ponownie."
+			case "confirmRadio":
+				radioTest = false
+				radioReady = false
+				notice = "Zapisano profil. Odczytaj ustawienia ponownie."
 			case "health", "guests":
 				alert(r.data)
 			case "ota":
@@ -346,7 +363,39 @@ func click(id string) {
 	}
 	if strings.HasPrefix(id, "tab") {
 		tab = int(id[3] - 48)
+		if tab == 3 && !busy {
+			networkJob("readRadio", nil)
+		}
 		drawUI()
+		return
+	}
+	if id == "clear" {
+		baseline = current
+		notice = "Liczniki w tym oknie wyzerowano. Raport obejmuje pełną sesję."
+		drawUI()
+		return
+	}
+	if !busy && tab == 3 {
+		if strings.HasPrefix(id, "radio") && !radioTest {
+			n := int(id[5] - 48)
+			if v := menu(radioLabels[n], false); v >= 0 {
+				radioCfg[n] = v
+			}
+			drawUI()
+			return
+		}
+		switch id {
+		case "readRadio":
+			networkJob(id, nil)
+		case "confirmRadio":
+			networkJob(id, []byte("confirm"))
+		case "undoRadio":
+			networkJob(id, []byte("undo"))
+		case "testRadio":
+			if yes("Rozpocząć test sieci na 120 s? ESP32 uruchomi się ponownie.") {
+				networkJob(id, []byte{byte(48 + radioCfg[0]), byte(48 + radioCfg[1]), byte(48 + radioCfg[2])})
+			}
+		}
 		return
 	}
 	if strings.HasPrefix(id, "svc") {

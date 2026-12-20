@@ -139,7 +139,7 @@ void flip(){page=1-page;lastPage=millis();draw();}
 #include "routes.h"
 void setup(){
  Serial.begin(115200);delay(250);
- Serial.printf("NEXUS IDEASPARK 5.2.0 reset=%d\n",int(esp_reset_reason()));
+ Serial.printf("NEXUS IDEASPARK 5.3.2 reset=%d\n",int(esp_reset_reason()));
  pinMode(21,INPUT_PULLUP);fb=(uint16_t*)malloc(64800);if(!fb)abort();
  prefs.begin("nexus",false);cfg=prefs.isKey("layout")?prefs.getString("layout"):"0134001341020303";
  if(cfg.length()==16)cfg+="11190";
@@ -180,8 +180,9 @@ void setup(){
  else Serial.println("ERROR");
  }delay(10);}
  }
- WiFi.onEvent([](WiFiEvent_t,WiFiEventInfo_t info){reasonCode=info.wifi_sta_disconnected.reason;wifiDrops++;Serial.printf("DISCONNECT reason=%d\n",info.wifi_sta_disconnected.reason);},ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
- Serial.println("WiFi connecting");WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setSleep(false);networkBoot();WiFi.setAutoReconnect(false);WiFi.begin(WIFI_NAME.c_str(),WIFI_PASS.c_str());
+ WiFi.onEvent(linkEvent,ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
+ WiFi.onEvent(linkEvent,ARDUINO_EVENT_WIFI_STA_GOT_IP);
+ Serial.println("WiFi connecting");WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setSleep(false);networkBoot();setupRadio();WiFi.setAutoReconnect(true);WiFi.begin(WIFI_NAME.c_str(),WIFI_PASS.c_str());
  guard=xSemaphoreCreateMutex();actions=xQueueCreate(5,sizeof(Action));
  if(!guard||!actions)abort();
  authValue="Basic "+base64::encode("admin:"+ADMIN_PASS);
@@ -192,6 +193,8 @@ void setup(){
 }
 void loop(){
  serviceNetwork();
+ static uint32_t udpAt=0;if(millis()-udpAt>=5){udpAt=millis();udpPoll();}
+ if(radioTrial&&millis()-radioSince>=120000)ESP.restart();
  delay(1);
  Lock lock;
  Action action;

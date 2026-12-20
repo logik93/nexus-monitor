@@ -1,5 +1,6 @@
 int sendAll(httpd_handle_t,int,const char *,size_t,int);
 #include "live.h"
+#include "radio.h"
 // Only the HTTP task writes and reads this bounded log. Never store request headers or secrets.
 String agentSummary,agentEvents;
 int previousFailures=-1,previousGPU=-2,previousTemp=-2;
@@ -32,24 +33,31 @@ esp_err_t push(httpd_req_t *r){
  if(n!=9&&n!=13)return reply(r,400);
  for(int i=n;i<13;i++)a[i]=-1;
  for(int val:a)if(val< -1||val>4000000)return reply(r,400);
+ bool offer=id==0&&udpFd>=0&&header(r,"X-UDP")=="1";
+ char ticket[17]={};
  char interval[8];uint32_t gap=0;
  {
   Lock lock;
   if(id==1){int pos=body.indexOf(10);guestList=pos<0?String(""):body.substring(pos+1);}
   uint32_t now=millis();
   if(id==0&&seen[0]){gap=now-seen[0];winMaxGap=max(winMaxGap,gap);}
+  if(id==0){
+   sessionActive=offer;
+   if(offer){esp_fill_random(token,8);seq=0;for(int i=0;i<8;i++)snprintf(ticket+2*i,3,"%02x",token[i]);}
+  }
   memcpy(dataSet[id],a,sizeof a);seen[id]=now;
   snprintf(interval,sizeof interval,"%d",rate());
  }
  if(id==0)diagnostic(header(r,"X-Diag"),gap);
+ if(offer)httpd_resp_set_hdr(r,"X-UDP",ticket);
  httpd_resp_set_hdr(r,"X-Rate",interval);
  return reply(r,200,"ok");
 }
 esp_err_t health(httpd_req_t *r){
- char msg[600];
+ char msg[880];
  {
  Lock lock;
- snprintf(msg,sizeof(msg),"NEXUS OK v5.2.0 up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu rssi=%d drops=%u reason=%u retries=%u starts=%u frames=%u frameErrors=%u heap=%u minHeap=%u winAgeMs=%u winGapMaxMs=%u httpMaxMs=%u wsMaxMs=%u drawMaxMs=%u largest=%u",millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4,WiFi.RSSI(),wifiDrops,reasonCode,reconnects,restartsHTTP,frames,frameErrors,ESP.getFreeHeap(),ESP.getMinFreeHeap(),seen[0]?millis()-seen[0]:0,winMaxGap,httpMax,wsMax,drawMax,ESP.getMaxAllocHeap());
+ snprintf(msg,sizeof(msg),"NEXUS OK v5.3.2 up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu rssi=%d drops=%u reason=%u retries=%u starts=%u frames=%u frameErrors=%u heap=%u minHeap=%u winAgeMs=%u winGapMaxMs=%u httpMaxMs=%u wsMaxMs=%u drawMaxMs=%u largest=%u losses=%u joinFails=%u lossReason=%u lastDownMs=%u maxDownMs=%u channel=%d udpOK=%u udpSeq=%u",millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4,WiFi.RSSI(),wifiDrops,reasonCode,reconnects,restartsHTTP,frames,frameErrors,ESP.getFreeHeap(),ESP.getMinFreeHeap(),seen[0]?millis()-seen[0]:0,winMaxGap,httpMax,wsMax,drawMax,ESP.getMaxAllocHeap(),linkLosses,failedJoins,lastLossReason,lastOutageMs,maxOutageMs,WiFi.channel(),accepted,seq);
  }
  return reply(r,200,msg);
 }
@@ -65,6 +73,8 @@ esp_err_t route(httpd_req_t *r){
  }
  if(authValue.length()<20||header(r,"Authorization")!=authValue)return reply(r,401);
  if(r->method==HTTP_POST&&header(r,"X-Panel")!="1")return reply(r,403);
+ if(path=="/radio")return radioRoute(r);
+ if(radioTrial&&r->method==HTTP_POST&&(path=="/ota"||path=="/network"))return reply(r,400);
  if(path=="/network")return networkRoute(r);
  if(path=="/ota")return receiveOTA(r);
  if(path=="/preview")return snapshot(r,0,false);
@@ -121,8 +131,8 @@ int sendAll(httpd_handle_t,int fd,const char *buf,size_t len,int flags){
 bool startServer(httpd_handle_t& server,bool ws){
  httpd_config_t config=HTTPD_DEFAULT_CONFIG();
  config.server_port=ws?81:80;config.ctrl_port=ws?32769:32768;
- config.stack_size=ws?6144:8192;config.max_uri_handlers=12;
- config.max_open_sockets=ws?3:6;config.lru_purge_enable=true;
+ config.stack_size=ws?6144:8192;config.max_uri_handlers=16;
+ config.max_open_sockets=ws?2:5;config.lru_purge_enable=true;
  config.recv_wait_timeout=1;config.send_wait_timeout=1;
  config.core_id=0;
  config.open_fn=[](httpd_handle_t hd,int fd)->esp_err_t{
@@ -140,20 +150,22 @@ bool startServer(httpd_handle_t& server,bool ws){
  bool ok=true;
  if(ws)ok=add("/live",HTTP_GET);
  else{
-  for(auto p:{"/","/health","/preview","/check","/network","/guests","/agent"})ok&=add(p,HTTP_GET);
-  for(auto p:{"/edit","/lcd","/network","/ota","/push"})ok&=add(p,HTTP_POST);
+  for(auto p:{"/","/health","/preview","/check","/network","/guests","/agent","/radio"})ok&=add(p,HTTP_GET);
+  for(auto p:{"/edit","/lcd","/network","/ota","/push","/radio"})ok&=add(p,HTTP_POST);
  }
  if(!ok){httpd_stop(server);server=nullptr;}
  return ok;
 }
 void serviceNetwork(){
- static uint32_t lastTry=0,delayMs=8000,ip=0,nextStart=0;
+ static uint32_t lastTry=0,ip=0,nextStart=0,lastCheck=0;
  uint32_t now=millis();
+ if(now-lastCheck<50)return;
+ lastCheck=now;
  uint32_t addr=WiFi.status()==WL_CONNECTED?uint32_t(WiFi.localIP()):0;
  if(ip&&addr!=ip){
   if(stream){httpd_stop(stream);stream=nullptr;}
   if(api){httpd_stop(api);api=nullptr;}
-  lastTry=now;delayMs=2500;ip=0;nextStart=now;
+  lastTry=now;ip=0;nextStart=now;
  }
  if(addr){
   ip=addr;
@@ -162,10 +174,17 @@ void serviceNetwork(){
    if(!api&&startServer(api,false)){restartsHTTP++;Serial.println(WiFi.localIP());}
    if(api&&!stream)startServer(stream,true);
   }
- }else if(now-lastTry>=delayMs){
-  lastTry=now;delayMs=min((uint32_t)20000,delayMs*2);reconnects++;
+ }else{
+  // The core handles connection failures including reason 205. Intervene
+  // only if events stop, without interrupting an active DHCP negotiation.
+  uint32_t event=lastEventMs;
+  now=millis();
+  if(now-lastTry<5000||now-event<5000)return;
   wifi_ap_record_t info;
-  if(esp_wifi_sta_get_ap_info(&info)!=ESP_OK)esp_wifi_connect();
-  else if(delayMs>=20000)WiFi.reconnect();
+  if(esp_wifi_sta_get_ap_info(&info)!=ESP_OK){
+   lastTry=now;reconnects++;esp_wifi_connect();
+  }else if(now-event>=30000&&now-lastTry>=30000){
+   lastTry=now;reconnects++;WiFi.reconnect();
+  }
  }
 }

@@ -51,6 +51,7 @@ func run(stop chan struct{}) {
 		go pollTemp(ctx)
 		if runtime.GOOS == "windows" {
 			go dashboard(ctx, c[0])
+			go probeLoop(ctx, c[0])
 		}
 		go windowsPoll(ctx)
 		go gpuPoll(ctx)
@@ -58,6 +59,7 @@ func run(stop chan struct{}) {
 	if c[2] == "vm" {
 		go gpuPoll(ctx)
 	}
+	var udp datagram
 	rate := time.Second
 	for ctx.Err() == nil {
 		start := time.Now()
@@ -80,7 +82,14 @@ func run(stop chan struct{}) {
 			if c[2] == "win" {
 				data = payload()
 			}
-			n, code := post(ctx, c, data)
+			if attempt == 0 && c[2] == "win" && len(udp.token) > 0 {
+				if n := udp.try(c, data); n > 0 {
+					rate = time.Duration(n) * time.Millisecond
+					break
+				}
+				data = payload()
+			}
+			n, code := post(ctx, c, data, &udp)
 			if code == 200 {
 				if n >= 500 && n <= 2000 {
 					rate = time.Duration(n) * time.Millisecond
@@ -106,6 +115,10 @@ func run(stop chan struct{}) {
 }
 
 type Status struct {
+	Transport                                            string
+	UDPms                                                int64
+	UDPok, UDPmiss, Pings, PingFails, PingMs             int
+	PingLost                                             bool
 	CPU, RAM, Total, Temp, GPU, GTemp, Used, VRAM, Power int
 	GPUMs, CPUMs, RAMMs, HTTPMs, MaxMs, Age              int64
 	Sent, Failed, Retries, Code                          int
@@ -160,12 +173,15 @@ func pause(ctx context.Context, d time.Duration) bool {
 		return true
 	}
 }
-func post(ctx context.Context, c []string, data string) (int, int) {
+func post(ctx context.Context, c []string, data string, udp *datagram) (int, int) {
 	r, e := http.NewRequestWithContext(ctx, "POST", "http://"+c[0]+"/push?id="+c[2], strings.NewReader(data))
 	if e != nil {
 		return 0, 400
 	}
 	r.Header.Set("X-Key", c[1])
+	if c[2] == "win" && time.Now().After(udp.next) {
+		r.Header.Set("X-UDP", "1")
+	}
 	r.Header.Set("Content-Type", "text/plain")
 	if c[2] == "win" {
 		v := snapshot()
@@ -183,8 +199,12 @@ func post(ctx context.Context, c []string, data string) (int, int) {
 			code = 0
 		}
 	}
+	if code == 200 && c[2] == "win" {
+		udp.offer(res.Header.Get("X-UDP"))
+	}
 	mu.Lock()
 	defer mu.Unlock()
+	state.Transport = "HTTP"
 	state.HTTPMs = time.Since(t).Milliseconds()
 	if state.HTTPMs > state.MaxMs {
 		state.MaxMs = state.HTTPMs

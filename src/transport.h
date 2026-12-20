@@ -6,6 +6,28 @@
 #include "codec.h"
 volatile uint32_t wifiDrops=0,reasonCode=0;
 uint32_t restartsHTTP=0,reconnects=0;
+volatile uint32_t lastEventMs=0,linkLosses=0,failedJoins=0,lastLossReason=0;
+volatile uint32_t lastOutageMs=0,maxOutageMs=0;
+void linkEvent(WiFiEvent_t ev,WiFiEventInfo_t info){
+ static bool online=false,recovering=false;
+ static uint32_t lostAt;
+ uint32_t now=millis();
+ lastEventMs=now;
+ if(ev==ARDUINO_EVENT_WIFI_STA_GOT_IP){
+  if(recovering){
+   lastOutageMs=now-lostAt;
+   if(lastOutageMs>maxOutageMs)maxOutageMs=lastOutageMs;
+   recovering=false;
+  }
+  online=true;
+ }else if(ev==ARDUINO_EVENT_WIFI_STA_DISCONNECTED){
+  reasonCode=info.wifi_sta_disconnected.reason;wifiDrops++;
+  if(online){
+   lastLossReason=reasonCode;linkLosses++;lostAt=now;recovering=true;online=false;
+  }else failedJoins++;
+  Serial.printf("DISCONNECT reason=%u losses=%u joinsFailed=%u\n",reasonCode,linkLosses,failedJoins);
+ }
+}
 SemaphoreHandle_t guard;
 struct Lock{
  Lock(){xSemaphoreTake(guard,portMAX_DELAY);}
