@@ -210,7 +210,9 @@ func gpuPoll(ctx context.Context) {
 	for ctx.Err() == nil {
 		start := time.Now()
 		deadline, stop := context.WithTimeout(ctx, 1500*time.Millisecond)
-		out, err := exec.CommandContext(deadline, smi, "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw", "--format=csv,noheader,nounits", "-i", "0").Output()
+		cmd := exec.CommandContext(deadline, smi, "--query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,power.draw", "--format=csv,noheader,nounits", "-i", "0")
+		quiet(cmd)
+		out, err := cmd.Output()
 		stop()
 		v := [5]int{-1, -1, -1, -1, -1}
 		if err == nil {

@@ -2,12 +2,11 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p out
+python desktopfont.py "$@"
 export CGO_ENABLED=0 GOARCH=amd64 GOFLAGS=-buildvcs=false
-(cd agent; go test ./...; GOOS=linux go build -ldflags="-s -w" -o ../out/nexus .; GOOS=windows go build -ldflags="-s -w" -o ../setup/nexus.exe .)
-cp setup/nexus.exe out/
-(cd agent; GOOS=windows go build -ldflags="-s -w -H windowsgui" -o ../setup/Nexus-Tray.exe ./tray)
-cp setup/Nexus-Tray.exe out/
-(cd setup; if [ ! -e vendor ]; then ln -s ../agent/vendor vendor; fi; GOOS=windows go build -ldflags="-s -w" -o ../out/Nexus-Admin.exe .)
+(cd agent; go test ./...; GOOS=linux go build -ldflags="-s -w" -o ../out/nexus .; GOOS=windows go build -ldflags="-s -w -H windowsgui" -o ../setup/nexus.exe .)
+cp setup/nexus.exe out/Nexus-5.3.0.exe
+(cd setup; if [ ! -e vendor ]; then ln -s ../agent/vendor vendor; fi; GOOS=windows go build -ldflags="-s -w" -o ../out/Nexus-USB.exe .)
 python font.py "$@"
 export PLATFORMIO_SETTING_ENABLE_TELEMETRY=false
 python -m platformio run

@@ -1,0 +1,395 @@
+package main
+
+import (
+	"bytes"
+	"compress/gzip"
+	_ "embed"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"math"
+	"strings"
+)
+
+//go:embed ui.atlas.gz
+var compressed []byte
+
+type glyph struct {
+	w     int
+	alpha []byte
+}
+
+var faces [6]map[rune]glyph
+
+func init() {
+	for i := range faces {
+		faces[i] = map[rune]glyph{}
+	}
+	gz, _ := gzip.NewReader(bytes.NewReader(compressed))
+	raw, _ := io.ReadAll(gz)
+	gz.Close()
+	for len(raw) >= 6 {
+		r := rune(binary.LittleEndian.Uint32(raw))
+		w := int(raw[5])
+		end := 6 + 44*(w+3)
+		faces[raw[4]][r] = glyph{w, raw[6:end]}
+		raw = raw[end:]
+	}
+}
+
+const (
+	bg    = 0x090f17
+	card  = 0x101d29
+	edge  = 0x283a4b
+	fg    = 0xf0f6ff
+	muted = 0x9caec2
+	mint  = 0x74e5cc
+	red   = 0xff858b
+	gold  = 0xffc478
+	black = 0x090a13
+	input = 0x192b3e
+)
+
+type hit struct {
+	x, y, w, h int
+	id         string
+}
+
+var width, height int
+var pixels []uint32
+var targets []hit
+var hover, focus string
+
+func begin(w, h int) {
+	width = w
+	height = h
+	if len(pixels) != w*h {
+		pixels = make([]uint32, w*h)
+	}
+	for i := range pixels {
+		pixels[i] = bg
+	}
+	targets = targets[:0]
+}
+func at(x, y int) string {
+	for _, t := range targets {
+		if x >= t.x && y >= t.y && x < t.x+t.w && y < t.y+t.h {
+			return t.id
+		}
+	}
+	return ""
+}
+func box(x, y, w, h int, c uint32) {
+	for j := y; j < y+h && j < height; j++ {
+		if j < 0 {
+			continue
+		}
+		for i := x; i < x+w && i < width; i++ {
+			if i >= 0 {
+				pixels[j*width+i] = c
+			}
+		}
+	}
+}
+func round(x, y, w, h, r int, c uint32) {
+	for j := 0; j < h; j++ {
+		d := r - j
+		if j >= h-r {
+			d = j - h + r + 1
+		}
+		a := 0
+		if d > 0 {
+			a = r - int(math.Sqrt(float64(r*r-d*d))+.5)
+		}
+		box(x+a, y+j, w-2*a, 1, c)
+	}
+}
+func panel(x, y, w, h int, c uint32) { round(x, y, w, h, 13, edge); round(x+1, y+1, w-2, h-2, 12, c) }
+func mix(a, b, t uint32) uint32 {
+	return ((((a&0xff00ff)*(256-t) + (b&0xff00ff)*t) >> 8) & 0xff00ff) | ((((a&0xff00)*(256-t) + (b&0xff00)*t) >> 8) & 0xff00)
+}
+func size(s string, n int) int {
+	a := 0
+	for _, r := range s {
+		a += faces[n][r].w
+	}
+	return a
+}
+func text(x, y int, s string, n int, c uint32) {
+	for _, r := range s {
+		g, ok := faces[n][r]
+		if !ok {
+			g = faces[n]['?']
+		}
+		for i, t := range g.alpha {
+			if t == 0 {
+				continue
+			}
+			xx, yy := x+i%(g.w+3), y+i/(g.w+3)
+			if xx >= 0 && xx < width && yy >= 0 && yy < height {
+				p := yy*width + xx
+				pixels[p] = mix(pixels[p], c, uint32(t)+1)
+			}
+		}
+		x += g.w
+	}
+}
+func right(x, y int, s string, n int, c uint32) { text(x-size(s, n), y, s, n, c) }
+func btn(x, y, w, h int, id, label string, active bool) {
+	targets = append(targets, hit{x, y, w, h, id})
+	b, c := uint32(input), uint32(fg)
+	if active {
+		b = mint
+		c = bg
+	}
+	if id == hover {
+		b = mix(b, fg, 34)
+	}
+	round(x, y, w, h, 7, b)
+	n := 2
+	if size(label, n) > w-10 {
+		n = 0
+	}
+	text(x+(w-size(label, n))/2, y+(h-17)/2, label, n, c)
+}
+
+var metrics = []string{"CPU", "RAM", "GPU", "GPU TEMP", "CPU TEMP", "VRAM", "ESP32"}
+var accents = []uint32{0xbf90ff, mint, 0x68cfff, gold, red, 0x99acff, 0x67dcd8}
+var selected = [2]int{0, 1}
+var samples []Status
+var current Status
+var connected bool
+var lastFrame frame
+var draft []byte
+var host, tab int
+var fields = [3]string{"192.168.1.103", "admin", ""}
+var notice string
+var busy bool
+
+func format(s Status, id int) (string, int) {
+	v, m, suf := s.CPU, 100, "%"
+	switch id {
+	case 1:
+		v = s.RAM
+		m = s.Total
+	case 2:
+		v = s.GPU
+	case 3:
+		v = s.GTemp
+		suf = " °C"
+	case 4:
+		v = s.Temp
+		suf = " °C"
+	case 5:
+		v = s.Used
+		m = s.VRAM
+	case 6:
+		v = int(s.HTTPMs)
+		m = 500
+		suf = " ms"
+		if s.Code != 200 {
+			v = -1
+		}
+	}
+	if v < 0 || m <= 0 {
+		return "–", -1
+	}
+	p := v * 100 / m
+	if p > 100 {
+		p = 100
+	}
+	if id == 1 || id == 5 {
+		return strings.ReplaceAll(fmt.Sprintf("%.1f z %.0f GB", float64(v)/1024, float64(m)/1024), ".", ","), p
+	}
+	return fmt.Sprint(v) + suf, p
+}
+func chart(x, y, w, h, id int) {
+	c := accents[id]
+	prev := -1
+	for j := 0; j <= 2; j++ {
+		for i := 0; i < w; i += 6 {
+			box(x+i, y+j*h/2, 2, 1, 0x344055)
+		}
+	}
+	for i, s := range samples {
+		_, v := format(s, id)
+		xx := x + w - 4 - (len(samples)-1-i)*(w-8)/119
+		if v >= 0 {
+			v = v * h / 100
+			from := xx
+			if prev >= 0 {
+				from = x + w - 4 - (len(samples)-i)*(w-8)/119
+			}
+			last := prev
+			for j := from; j <= xx; j++ {
+				t := v
+				if xx > from {
+					t = prev + (v-prev)*(j-from)/(xx-from)
+				}
+				for k := 0; k < t; k++ {
+					box(j, y+h-k, 1, 1, mix(black, c, 10+uint32(k*82/h)))
+				}
+				if last < 0 {
+					last = t
+				}
+				hi, lo := t, last
+				if hi < lo {
+					hi, lo = lo, hi
+				}
+				box(j, y+h-hi-1, 2, hi-lo+3, c)
+				last = t
+			}
+			if i == len(samples)-1 {
+				box(xx-3, y+h-v-3, 6, 6, fg)
+			}
+		}
+		prev = v
+	}
+}
+func statusColor() (string, uint32, int) {
+	if !connected {
+		return "LOKALNIE", gold, 1
+	}
+	if current.Age < 0 || current.Age >= 12000 {
+		return "OFFLINE", red, 2
+	}
+	if current.Age >= 4000 {
+		return "DELAY", gold, 1
+	}
+	return "LIVE", mint, 0
+}
+func compact() {
+	begin(404, 422)
+	text(20, 16, "N E X U S", 2, fg)
+	text(113, 16, "/  5.3", 2, mint)
+	label, c, _ := statusColor()
+	right(383, 16, "•  "+label, 2, c)
+	panel(15, 51, 374, 297, black)
+	for i, id := range selected {
+		y := 64 + 139*i
+		v, _ := format(current, id)
+		text(32, y+4, metrics[id], 5, 0xc1c4d2)
+		right(372, y+4, v, 5, fg)
+		chart(33, y+54, 338, 65, id)
+		targets = append(targets, hit{20, y, 362, 132, fmt.Sprint("chart", i)})
+	}
+	btn(15, 362, 374, 44, "admin", "Administracja", true)
+}
+func login() {
+	begin(404, 422)
+	text(22, 18, "Administracja", 4, fg)
+	text(22, 57, "Użyj danych logowania panelu ESP32.", 1, muted)
+	for i, label := range []string{"Adres IP urządzenia", "Login", "Hasło"} {
+		y := 94 + i*75
+		id := fmt.Sprint(i)
+		text(23, y, label, 0, muted)
+		col := uint32(edge)
+		s := fields[i]
+		if i == 2 {
+			s = strings.Repeat("•", len(s))
+		}
+		if focus == id {
+			col = mint
+			s += "|"
+		}
+		for size(s, 1) > 332 {
+			s = string([]rune(s)[1:])
+		}
+		round(22, y+21, 360, 40, 7, col)
+		round(23, y+22, 358, 38, 6, input)
+		text(34, y+32, s, 1, fg)
+		targets = append(targets, hit{22, y + 21, 360, 40, id})
+	}
+	text(22, 320, notice, 0, red)
+	btn(22, 357, 114, 42, "back", "Wróć", false)
+	label := "Zaloguj"
+	if busy {
+		label = "Łączenie…"
+	}
+	btn(148, 357, 234, 42, "login", label, true)
+}
+
+var names = []string{"CPU %", "RAM • użyte / całość", "CPU °C", "GPU %", "GPU °C", "VRAM", "VRAM maks.", "Moc GPU", "Maszyny VM", "Kontenery LXC", "Ukryj"}
+
+func options(pos int) []string {
+	switch pos {
+	case 4, 9:
+		return []string{"Błękit", "Róż", "Zieleń", "Fiolet"}
+	case 10:
+		return []string{"Ręcznie", "5 s", "10 s", "30 s"}
+	case 11:
+		return []string{"500 ms", "750 ms", "1000 ms", "1250 ms", "1500 ms", "1750 ms", "2000 ms"}
+	case 16, 17:
+		return []string{"Mały • 12 px", "Standard • 16 px", "Duży • 22 px"}
+	case 18:
+		return []string{"30 s", "2 min", "10 min"}
+	case 19:
+		return []string{"10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"}
+	case 20:
+		return []string{"Nie", "Tak"}
+	}
+	return names
+}
+func admin() {
+	begin(954, 674)
+	text(22, 20, "N E X U S", 3, fg)
+	text(141, 22, "/  ADMINISTRACJA", 2, mint)
+	right(810, 23, fields[0], 1, muted)
+	btn(828, 13, 105, 34, "back", "Wyloguj", false)
+	for i, s := range []string{"Wyświetlacz", "Usługa i aktualizacje", "Diagnostyka"} {
+		btn(20+211*i, 65, 201, 36, fmt.Sprint("tab", i), s, tab == i)
+	}
+	if tab == 0 {
+		panel(20, 116, 516, 503, card)
+		panel(550, 116, 384, 503, card)
+		text(38, 132, "Podgląd LCD", 2, fg)
+		right(517, 133, "ST7789   /   240 × 135", 0, muted)
+		if len(lastFrame.pix) == 32400 {
+			for i, c := range lastFrame.pix {
+				box(38+2*(i%240), 164+2*(i/240), 2, 2, c)
+			}
+		}
+		btn(38, 449, 146, 34, "flip", "PC ↔", false)
+		btn(194, 449, 157, 34, "charts", []string{"Wykresy", "Paski"}[lastFrame.mode], false)
+		btn(361, 449, 156, 34, "lcd", "Wznów LCD", false)
+		text(38, 502, "Po utracie Windows przejdź na Proxmox", 1, fg)
+		btn(422, 494, 95, 34, "opt20", options(20)[draft[20]-48], false)
+		text(38, 548, "Edycja dotyczy wybranego profilu.", 1, muted)
+		text(38, 573, "Przycisk PC zmienia źródło na wyświetlaczu.", 1, muted)
+		btn(565, 131, 170, 35, "win", "Windows 11", host == 0)
+		btn(745, 131, 174, 35, "pve", "Proxmox", host == 1)
+		for i, pos := range []int{16 + host, 5 * host, 5*host + 1, 5*host + 2, 5*host + 3, 4 + 5*host, 12 + host*2, 13 + host*2, 10, 11, 19, 18} {
+			y := 177 + i*32
+			text(568, y+5, []string{"Rozmiar fontu", "Wiersz 1", "Wiersz 2", "Wiersz 3", "Wiersz 4", "Kolor", "Wykres 1", "Wykres 2", "Zmiana ekranu", "Odświeżanie", "Jasność", "Historia"}[i], 1, muted)
+			btn(710, y, 209, 28, fmt.Sprint("opt", pos), options(pos)[draft[pos]-48], false)
+		}
+		btn(566, 570, 134, 34, "reset", "Cofnij zmiany", false)
+		btn(710, 570, 209, 34, "save", "Zapisz układ", true)
+	} else if tab == 1 {
+		panel(20, 116, 914, 503, card)
+		text(42, 138, "Windows 11   /   NexusMonitor", 3, fg)
+		for i, v := range [][3]string{{"4", "Aktualizuj agenta", "Wgraj tę wersję EXE i zachowaj bieżący adres oraz klucz."}, {"5", "Przywróć wersję", "Zamień plik usługi z poprzednią kopią."}, {"6", "Restart usługi", "Ponownie uruchom pomiary i wysyłanie danych."}, {"new", "Pierwsza instalacja", "Skonfiguruj nową usługę przez IP i klucz agenta."}, {"ip", "Zmień IP agenta", "Ustaw adres docelowy agenta Windows."}, {"8", "Włącz autostart", "Pokaż ikonę N przy logowaniu do Windows."}, {"7", "Wyłącz autostart", "Usługa nadal będzie działać w tle."}} {
+			y := 183 + i*46
+			btn(42, y, 208, 36, "svc"+v[0], v[1], i == 0)
+			text(268, y+9, v[2], 1, muted)
+		}
+		box(42, 514, 870, 1, edge)
+		btn(42, 538, 208, 41, "ota", "Wgraj firmware OTA", false)
+		text(268, 549, "Wybierz lokalny plik OTA.bin dla IdeaSpark z firmware 5.1 lub nowszym.", 1, muted)
+	} else {
+		panel(20, 116, 914, 503, card)
+		text(40, 135, "Dziennik Windows", 3, fg)
+		text(40, 183, fmt.Sprintf("Wysłane  %d      Błędy  %d      Ponowienia  %d      HTTP  %d ms      Maks.  %d ms", current.Sent, current.Failed, current.Retries, current.HTTPMs, current.MaxMs), 1, mint)
+		text(40, 215, fmt.Sprintf("Odczyt CPU  %d ms     RAM  %d ms     GPU  %d ms", current.CPUMs, current.RAMMs, current.GPUMs), 1, muted)
+		for i, s := range current.Events {
+			if i > 11 {
+				break
+			}
+			text(40, 251+i*24, s, 1, fg)
+		}
+		btn(40, 557, 200, 37, "export", "Zapisz raport", false)
+		btn(256, 557, 202, 37, "health", "Stan ESP32", false)
+		btn(472, 557, 200, 37, "guests", "VM i kontenery", false)
+	}
+	text(22, 638, notice, 1, mint)
+}

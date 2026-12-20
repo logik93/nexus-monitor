@@ -219,7 +219,7 @@ func main() {
 		fmt.Println("Enter zamyka okno.")
 		in.ReadString(10)
 	}()
-	fmt.Println("NEXUS ADMIN 5.2 / Windows 11 x64")
+	fmt.Println("NEXUS USB 5.3 / Windows 11 x64")
 	m, e := mgr.Connect()
 	check(e)
 	defer m.Disconnect()

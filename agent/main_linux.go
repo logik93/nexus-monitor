@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -39,4 +40,7 @@ func stats() (int, int, int, int) {
 }
 func main() { run(make(chan struct{})) }
 
-func windowsPoll(context.Context) {}
+func windowsPoll(context.Context)       {}
+func dashboard(context.Context, string) {}
+
+func quiet(*exec.Cmd) {}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"golang.org/x/sys/windows/svc"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -65,7 +66,7 @@ func main() {
 	if b, _ := svc.IsWindowsService(); b {
 		svc.Run("NexusMonitor", service{})
 	} else {
-		run(make(chan struct{}))
+		desktop()
 	}
 }
 
@@ -94,4 +95,8 @@ func windowsPoll(ctx context.Context) {
 		mu.Unlock()
 		pause(ctx, 500*time.Millisecond)
 	}
+}
+
+func quiet(c *exec.Cmd) {
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 }

@@ -2,7 +2,7 @@ package main
 
 import (
 	"bytes"
-	_ "embed"
+
 	"fmt"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
@@ -14,8 +14,6 @@ import (
 	"time"
 )
 
-//go:embed Nexus-Tray.exe
-var tray []byte
 var base = filepath.Join(os.Getenv("ProgramFiles"), "NexusMonitor")
 
 func elevated() bool {
@@ -40,18 +38,18 @@ func traySetup(enable bool) {
 	fi, e := os.Lstat(base)
 	check(e)
 	need(fi.IsDir() && fi.Mode()&os.ModeSymlink == 0, "Nieprawidlowy katalog")
-	path := filepath.Join(base, "Nexus-Tray-5.2.0.exe")
-	if b, _ := os.ReadFile(path); !bytes.Equal(b, tray) {
+	path := filepath.Join(base, "Nexus-5.3.0.exe")
+	if b, _ := os.ReadFile(path); !bytes.Equal(b, agent) {
 		tmp, e := os.CreateTemp(base, "tray-")
 		check(e)
 		defer os.Remove(tmp.Name())
-		_, e = tmp.Write(tray)
+		_, e = tmp.Write(agent)
 		check(e)
 		check(tmp.Close())
 		check(os.Rename(tmp.Name(), path))
 	}
 	check(exec.Command(reg, "add", key, "/v", "NexusTray", "/t", "REG_SZ", "/d", "\""+path+"\" --silent", "/f").Run())
-	fmt.Println("Autostart ikony przy logowaniu. Teraz uruchom Nexus-Tray.exe z paczki jako zwykly uzytkownik.")
+	fmt.Println("Autostart ikony przy logowaniu. Teraz uruchom Nexus-5.3.0.exe z paczki jako zwykly uzytkownik.")
 }
 func waitFor(s *mgr.Service, want svc.State) bool {
 	for i := 0; i < 60; i++ {
