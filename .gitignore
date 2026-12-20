@@ -12,3 +12,4 @@
 /src/glyphs.h
 /SHA256SUMS
 __pycache__/
+!/downloads/Nexus-ESP32.bin

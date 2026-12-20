@@ -4,11 +4,19 @@ Monitor Windows 11 i Proxmoxa na ESP32 z ekranem ST7789 240 × 135. Agenci wysy�
 
 ![Symulacja wyświetlacza na przykładowych danych](Nexus-test.png)
 
-## Budowa ze źródeł
+## Uruchomienie bez kompilacji
+
+1. Pobierz [Nexus-ESP32.bin](https://github.com/logik93/nexus-monitor/raw/refs/heads/master/downloads/Nexus-ESP32.bin) oraz [Nexus-agents.zip](https://github.com/logik93/nexus-monitor/raw/refs/heads/master/downloads/Nexus-agents.zip).
+2. Przeczytaj **[instrukcję pierwszego uruchomienia](START.md)**. Scalony obraz wgrywa się od **0x0**. Zapis nadpisuje program i ustawienia.
+3. Po zobaczeniu USB SETUP skonfiguruj Wi-Fi skryptem usb.ps1 z ZIP. Zainstaluj usługi w rolach win, pve oraz vm.
+
+[Sumy kontrolne](downloads/SHA256SUMS.txt) · [Licencja fontu w publicznej binarce](downloads/DejaVu-LICENSE.txt)
+
+## Opcjonalna budowa ze źródeł
 
 Potrzebujesz Go 1.19 lub nowszego, Pythona 3 i płytki opisanej w [instrukcji](START.md). Polecenia dla Bash wykonaj w głównym katalogu repozytorium.
 
-1. Umieść własną kopię [Sony Sketch EF](https://fonts2u.com/sony-sketch-ef.font) jako `Sony_Sketch_EF.ttf`. Sprawdź licencję przed udostępnianiem firmware. Możesz użyć innego fontu po dopasowaniu rozmiaru w skrypcie.
+1. Zainstaluj DejaVu Sans Bold lub umieść DejaVuSans-Bold.ttf w katalogu projektu. Zrzut pokazuje opcjonalny wariant [Sony Sketch EF](https://fonts2u.com/sony-sketch-ef.font). Dla niego użyj własnego Sony_Sketch_EF.ttf oraz polecenia `python font.py --sony` zamiast `python font.py`. Sprawdź licencję przed udostępnianiem.
 2. Zbuduj agentów i wygeneruj bitmapy znaków.
 
 ```bash
