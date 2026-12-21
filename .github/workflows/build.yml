@@ -3,8 +3,6 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
-env:
-  PLATFORMIO_SETTING_ENABLE_TELEMETRY: "false"
 permissions:
   contents: read
 jobs:
@@ -19,20 +17,32 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: |
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Build and verify public package
+        run: |
           sudo apt-get update
           sudo apt-get install -y fonts-dejavu-core
-          pip install platformio==6.1.18 Pillow==11.3.0 esptool==4.8.1
+          pip install Pillow==11.3.0
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32@3.3.13
           g++ -std=c++17 tests/codec.cpp -o /tmp/test-codec && /tmp/test-codec
+          bash tests/radio59.sh
           bash build.sh
-          (cd out/Public && sha256sum -c SHA256SUMS.txt && test -s Nexus-5.4.0.exe && test -s Nexus-5.4.0-Public-OTA-0x10000.bin)
-          (cd out/Public && zip -qr ../../Nexus-5.4.0-Public.zip .)
+          grep -q '^// DejaVuSans-Bold.ttf' src/glyphs.h
+          cd out/Public
+          sha256sum -c SHA256SUMS.txt
+          test -s Nexus-6.0.0.exe
+          test -s Nexus-6.0.0-Public-OTA.bin
+          test -s Nexus-6.0.0-Public-FULL-0x0.bin
+          zip -qr ../../Nexus-6.0.0-Public.zip .
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-monitor
-          path: Nexus-5.4.0-Public.zip
+          path: Nexus-6.0.0-Public.zip
   release:
-    if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release v5.4.0')
+    if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release v6.0.0')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -41,8 +51,26 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: nexus-monitor
-      - env:
+      - name: Publish v6.0.0 and verify download
+        env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v5.4.0 Nexus-5.4.0-Public.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nexus Monitor 5.4.0" --notes "Windows x64 i ESP32 IdeaSpark 135 × 240. Osobne kolejki pomiarów, wydajność obu rdzeni i opcjonalne USB. Zaktualizuj firmware OTA i agenta Windows zgodnie z START.md. Wydanie publiczne używa DejaVu. Wciąż mogą wystąpić przerwy transmisji bez rozłączenia Wi-Fi. Używaj wyłącznie w zaufanej sieci lokalnej. EXE bez podpisu cyfrowego." --latest
-          gh release view v5.4.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets,url --jq '. | select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.name == "Nexus-5.4.0-Public.zip" and .size > 0) | .url' | grep -F 'Nexus-5.4.0-Public.zip'
+          export GH_REPO="$GITHUB_REPOSITORY"
+          file=Nexus-6.0.0-Public.zip
+          gh release create v6.0.0 "$file" --target "$GITHUB_SHA" --title "NEXUS Monitor 6.0.0" --notes "Windows x64: monitor, konfiguracja USB i usługa w jednym EXE. Edytor WWW z zapisem PNG i oddzielnymi hasłami. Domyślne TX 9,5 dBm. ESP32 ST7789 135 × 240, Arduino Core 3.3.13. Wersja publiczna DejaVu. Instrukcja w START.md. WWW przez HTTP wyłącznie w zaufanej sieci lokalnej. Plik EXE niepodpisany." --latest
+          gh release view v6.0.0 --json isDraft,isPrerelease,assets,url --jq '. | select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.name == "Nexus-6.0.0-Public.zip" and .size > 0) | .url' | grep -F "$file"
+          gh release download v6.0.0 -p "$file" -D verify
+          cmp "$file" "verify/$file"
+          unzip -t "verify/$file"
+      - name: Remove older published releases, keep Git tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft==false and (.tag_name|test("^[vV]?[0-5]([.-]|$)"))) | .id' > old_ids
+          while read -r id; do
+            test -n "$id" || continue
+            gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq .tag_name
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done < old_ids
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft==false) | .tag_name'

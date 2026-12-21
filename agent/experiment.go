@@ -15,7 +15,7 @@ type reading struct {
 	ElapsedMs                                                                                                                int64
 	Connected                                                                                                                bool
 	Sent, Failed, UDPok, UDPmiss, Recovered, Pings, ESPmiss, GatewayPings, GatewayMiss, BothMiss, EspOnly, PingMs, GatewayMs int
-	UDPms, HTTPms, Age                                                                                                       int64
+	UDPms, TCPms, Age                                                                                                        int64
 }
 type experiment struct {
 	StartReply     string
@@ -37,7 +37,7 @@ func (e *experiment) sample(now time.Time, s Status, online bool) {
 	if n := len(e.Series); n > 0 && ms-e.Series[n-1].ElapsedMs < 900 {
 		return
 	}
-	e.Series = append(e.Series, reading{s.USBok, ms, online, s.Sent, s.Failed, s.UDPok, s.UDPmiss, s.UDPRecovered, s.Pings, s.PingFails, s.GatewaySamples, s.GatewayFails, s.BothLost, s.EspOnly, s.PingMs, s.GatewayMs, s.UDPms, s.HTTPMs, s.Age})
+	e.Series = append(e.Series, reading{s.USBok, ms, online, s.Sent, s.Failed, s.UDPok, s.UDPmiss, s.UDPRecovered, s.Pings, s.PingFails, s.GatewaySamples, s.GatewayFails, s.BothLost, s.EspOnly, s.PingMs, s.GatewayMs, s.UDPms, s.TCPMs, s.Age})
 }
 func (e *experiment) duration() int {
 	if e.BarsOnly {

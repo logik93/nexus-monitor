@@ -6,8 +6,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
-	"io"
-	"net/http"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -46,7 +45,7 @@ func traySetup(enable bool) {
 	fi, e := os.Lstat(base)
 	check(e)
 	need(fi.IsDir() && fi.Mode()&os.ModeSymlink == 0, "Nieprawidlowy katalog")
-	path := filepath.Join(base, "Nexus-5.4.0.exe")
+	path := filepath.Join(base, "Nexus-6.0.0.exe")
 	if b, _ := os.ReadFile(path); !bytes.Equal(b, agent) {
 		tmp, e := os.CreateTemp(base, "tray-")
 		check(e)
@@ -57,7 +56,7 @@ func traySetup(enable bool) {
 		check(os.Rename(tmp.Name(), path))
 	}
 	check(command(reg, "add", key, "/v", "NexusTray", "/t", "REG_SZ", "/d", "\""+path+"\" --silent", "/f").Run())
-	fmt.Println("Autostart ikony przy logowaniu. Teraz uruchom Nexus-5.4.0.exe z paczki jako zwykly uzytkownik.")
+	fmt.Println("Autostart ikony przy logowaniu. Teraz uruchom Nexus-6.0.0.exe z paczki jako zwykly uzytkownik.")
 }
 func waitFor(s *mgr.Service, want svc.State) bool {
 	for i := 0; i < 60; i++ {
@@ -146,22 +145,6 @@ func maintenance(m *mgr.Mgr, mode string) {
 	if mode == "5" {
 		fmt.Println("Przywrocono poprzedni EXE. Wersje sprzed 5.2 nie obsluguja tray. Opcja 7 wylacza autostart ikony.")
 	}
-}
-func probe(ip, key string) string {
-	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	r, e := http.NewRequest("GET", "http://"+ip+"/check", nil)
-	check(e)
-	r.Header.Set("X-Key", key)
-	res, e := client.Do(r)
-	if e != nil {
-		return ""
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return ""
-	}
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 32))
-	return string(b)
 }
 func install(m *mgr.Mgr, ip, key string) {
 	const name = "NexusMonitor"
@@ -255,6 +238,10 @@ func manage(mode string) {
 	m, e := mgr.Connect()
 	check(e)
 	defer m.Disconnect()
+	if mode == "usbsetup" {
+		usbWizard(m)
+		return
+	}
 	switch mode {
 	case "4", "5", "6":
 		maintenance(m, mode)

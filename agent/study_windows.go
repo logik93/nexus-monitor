@@ -18,8 +18,8 @@ func studyClick(bars bool) {
 		}
 		return
 	}
-	if !connected || (current.Agent != "5.3.4" && current.Agent != "5.3.5" && current.Agent != "5.4.0") || serviceIP != deviceNow.ip {
-		alert("Najpierw zaktualizuj usługę Windows do 5.4.0 i sprawdź, czy wysyła dane do tego ESP32.")
+	if !connected || (current.Agent != "5.3.4" && current.Agent != "5.3.5" && current.Agent != "5.4.0" && current.Agent != "5.5.0" && current.Agent != "5.6.0" && current.Agent != "5.8.0" && current.Agent != "6.0.0") || serviceIP != deviceNow.ip {
+		alert("Najpierw zaktualizuj usługę Windows do 6.0.0 i sprawdź, czy wysyła dane do tego ESP32.")
 		return
 	}
 	if bars {

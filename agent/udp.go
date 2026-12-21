@@ -13,12 +13,15 @@ import (
 )
 
 type datagram struct {
-	failedRounds int
-	conn         net.Conn
-	address      string
-	token        []byte
-	seq          uint32
-	next         time.Time
+	quiet           bool
+	helloAt         time.Time
+	failedRounds    int
+	retryAt, expire time.Time
+	conn            net.Conn
+	address         string
+	token           []byte
+	seq             uint32
+	next            time.Time
 }
 
 func mac(key string, b []byte) []byte {
@@ -32,7 +35,27 @@ func (d *datagram) close() {
 		d.conn = nil
 	}
 }
+
+// A TCP timeout does not prove that the ESP discarded the UDP session.
+// Probe sparingly using a fresh sequence. A successful offer always replaces it.
+func (d *datagram) ready(now time.Time) bool {
+	if !d.expire.IsZero() && !now.Before(d.expire) {
+		d.close()
+		d.token = nil
+	}
+	return len(d.token) == 8 && !now.Before(d.retryAt)
+}
+func (d *datagram) deferProbe(now time.Time) {
+	d.close()
+	if d.expire.IsZero() {
+		d.expire = now.Add(90 * time.Second)
+	}
+	d.retryAt = now.Add(5 * time.Second)
+}
 func (d *datagram) offer(s string) {
+	d.quiet = false
+	d.retryAt = time.Time{}
+	d.expire = time.Time{}
 	d.close()
 	d.token = nil
 	if len(s) != 16 {
@@ -85,8 +108,10 @@ func (d *datagram) exchange(addr, key, payload string) int {
 		if n != 48 || !bytes.Equal(b[:12], ack[:12]) || !hmac.Equal(mac(key, ack[:16]), ack[16:48]) {
 			continue
 		}
-		rate := int(binary.LittleEndian.Uint32(ack[12:]))
+		raw := binary.LittleEndian.Uint32(ack[12:])
+		rate := int(raw & 0x7fffffff)
 		if rate >= 500 && rate <= 2000 {
+			d.quiet = raw>>31 != 0
 			return rate
 		}
 	}
@@ -117,15 +142,20 @@ func (d *datagram) try(c []string, body string) int {
 		state.Retries++
 		state.Failed++
 		state.Code = 0
-		d.close()
-		d.token = nil
+		d.deferProbe(time.Now())
 		d.failedRounds++
 		d.next = time.Time{}
 		if d.failedRounds >= 2 {
 			d.next = time.Now().Add(10 * time.Second)
 		}
-		event("UDP • brak potwierdzenia, przejście na HTTP")
+		if d.quiet {
+			event("UDP • brak potwierdzenia, próba TCP")
+		} else {
+			event("UDP • brak potwierdzenia, ponawiam połączenie")
+		}
 	} else {
+		d.retryAt = time.Time{}
+		d.expire = time.Time{}
 		d.failedRounds = 0
 		d.next = time.Time{}
 		if retried {

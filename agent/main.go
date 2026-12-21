@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
+
 	"log"
-	"net/http"
+	"net"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,7 +26,7 @@ func num(s string) int {
 	return int(n)
 }
 
-var client = &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 1, IdleConnTimeout: 8 * time.Second}, Timeout: 1500 * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var metricExchange = exchange58
 
 func run(stop chan struct{}) {
 	p, _ := os.Executable()
@@ -91,12 +92,16 @@ func run(stop chan struct{}) {
 				}
 				data = payload()
 			}
-			if attempt == 0 && c[2] == "win" && len(udp.token) > 0 {
-				if n := udp.try(c, data); n > 0 {
-					rate = time.Duration(n) * time.Millisecond
-					break
+			if attempt == 0 && c[2] == "win" {
+				addr := net.JoinHostPort(c[0], "49753")
+				if udp.ready(time.Now()) || udp.discover(addr, c[1]) {
+					if n := udp.try(c, data); n > 0 {
+						rate = time.Duration(n) * time.Millisecond
+						break
+					}
+					data = payload()
 				}
-				data = payload()
+
 			}
 			n, code := post(ctx, c, data, &udp)
 			if code == 200 {
@@ -106,6 +111,7 @@ func run(stop chan struct{}) {
 				break
 			}
 			if code >= 400 && code < 500 {
+				udp.offer("")
 				break
 			}
 			if attempt == 0 {
@@ -135,12 +141,12 @@ type Status struct {
 	UDPok, UDPmiss, Pings, PingFails, PingMs                                 int
 	PingLost                                                                 bool
 	CPU, RAM, Total, Temp, GPU, GTemp, Used, VRAM, Power                     int
-	GPUMs, CPUMs, RAMMs, HTTPMs, MaxMs, Age                                  int64
+	GPUMs, CPUMs, RAMMs, TCPMs, MaxMs, Age                                   int64
 	Sent, Failed, Retries, Code                                              int
 	Events                                                                   []string
 }
 
-var state = Status{Agent: "5.4.0", CPU: -1, RAM: -1, Total: -1, GPU: -1, GTemp: -1, Used: -1, VRAM: -1, Power: -1}
+var state = Status{Agent: "6.0.0", CPU: -1, RAM: -1, Total: -1, GPU: -1, GTemp: -1, Used: -1, VRAM: -1, Power: -1}
 var mu sync.Mutex
 var success, cpuAt, ramAt, gpuAt time.Time
 
@@ -190,40 +196,19 @@ func pause(ctx context.Context, d time.Duration) bool {
 	}
 }
 func post(ctx context.Context, c []string, data string, udp *datagram) (int, int) {
-	r, e := http.NewRequestWithContext(ctx, "POST", "http://"+c[0]+"/push?id="+c[2], strings.NewReader(data))
-	if e != nil {
-		return 0, 400
-	}
-	r.Header.Set("X-Key", c[1])
-	if c[2] == "win" && time.Now().After(udp.next) {
-		r.Header.Set("X-UDP", "1")
-	}
-	r.Header.Set("Content-Type", "text/plain")
-	if c[2] == "win" {
-		v := snapshot()
-		r.Header.Set("X-Diag", fmt.Sprintf("%d,%d,%d,%d,%d,%d,%d,%d,%d", v.Sent, v.Failed, v.Retries, v.HTTPMs, v.MaxMs, v.GPUMs, v.Code, v.GPU, v.Temp))
-	}
 	t := time.Now()
-	res, e := client.Do(r)
+	op := map[string]byte{"win": 21, "pve": 22, "vm": 23}[c[2]]
+	res, e := metricExchange(ctx, c[0], c[1], op, []byte(data))
 	n, code := 0, 0
 	if e == nil {
-		n = num(res.Header.Get("X-Rate"))
-		code = res.StatusCode
-		_, e = io.Copy(io.Discard, io.LimitReader(res.Body, 128))
-		res.Body.Close()
-		if e != nil {
-			code = 0
-		}
-	}
-	if code == 200 && c[2] == "win" {
-		udp.offer(res.Header.Get("X-UDP"))
+		n, code = res.rate, res.code
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	state.Transport = "HTTP"
-	state.HTTPMs = time.Since(t).Milliseconds()
-	if state.HTTPMs > state.MaxMs {
-		state.MaxMs = state.HTTPMs
+	state.Transport = "TCP"
+	state.TCPMs = time.Since(t).Milliseconds()
+	if state.TCPMs > state.MaxMs {
+		state.MaxMs = state.TCPMs
 	}
 	if code == 200 {
 		if state.Code != 200 {
@@ -233,11 +218,11 @@ func post(ctx context.Context, c []string, data string, udp *datagram) (int, int
 		success = time.Now()
 	} else {
 		state.Failed++
-		desc := fmt.Sprintf("HTTP %d", code)
+		desc := fmt.Sprintf("TCP %d", code)
 		if code == 0 {
 			desc = "brak odpowiedzi / błąd sieci"
 		}
-		event(fmt.Sprintf("%s • %d ms", desc, state.HTTPMs))
+		event(fmt.Sprintf("%s • %d ms", desc, state.TCPMs))
 	}
 	state.Code = code
 	return n, code

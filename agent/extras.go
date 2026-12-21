@@ -4,8 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
+
 	"os"
 	"regexp"
 	"strconv"
@@ -43,18 +42,8 @@ func (s sensor) temperature() int {
 var packageC int32 = -1
 
 func pollTemp(ctx context.Context) {
-	local := http.Client{Timeout: 1200 * time.Millisecond, Transport: &http.Transport{}, CheckRedirect: client.CheckRedirect}
 	for ctx.Err() == nil {
-		v := -1
-		r, _ := http.NewRequestWithContext(ctx, "GET", "http://127.0.0.1:8085/data.json", nil)
-		res, e := local.Do(r)
-		if e == nil {
-			var root sensor
-			if res.StatusCode == 200 && json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&root) == nil {
-				v = root.temperature()
-			}
-			res.Body.Close()
-		}
+		v := localTemperature()
 		old := atomic.SwapInt32(&packageC, int32(v))
 		if old < 0 && v >= 0 || old >= 0 && v < 0 {
 			mu.Lock()

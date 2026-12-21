@@ -41,7 +41,7 @@ func TestLossExperiment(t *testing.T) {
 	if n != 500 || d.seq != 2 || d.token == nil || !d.next.IsZero() {
 		t.Fatal("failed to survive one lost ACK")
 	}
-	fmt.Printf("ACK rate=%d elapsed=%v HTTP cooldown=%v\n", n, time.Since(start), !d.next.IsZero())
+	fmt.Printf("ACK rate=%d elapsed=%v TCP cooldown=%v\n", n, time.Since(start), !d.next.IsZero())
 }
 
 func TestStudy(t *testing.T) {

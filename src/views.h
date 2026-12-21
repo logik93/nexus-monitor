@@ -1,19 +1,16 @@
 // Layout indexes 0..15 remain compatible with the 4.2 editor.
 // 16/17 size per host, 18 chart window, 19 brightness, 20 auto fallback.
-bool validLayout(const String& v){
+bool validBase(const String& v){
  if(v.length()!=21)return false;
  for(int i=0;i<21;i++){
  int limit=i==19?9:i==20?1:i>=16?2:i==11?6:(i==4||i==9||i==10)?3:10;
  int value=v[i]-48;
  if(value<0||value>limit||((i<4||i==12||i==13)&&(value==8||value==9)))return false;
  }
- for(int h=0;h<2;h++){
- bool any=false;for(int j=0;j<4;j++)any|=v[h*5+j]!=':';
- if(!any||(v[12+h*2]==':'&&v[13+h*2]==':'))return false;
- }
  return true;
 }
-void brightness(){ledcWrite(5,(cfg[19]-47)*255/10);}
+#include "slots.h"
+void brightness(){NEXUS_PWM(5,(cfg[19]-47)*255/10);}
 String guestList;
 int sizeOfText(const String& s,int height){
  int w=0;for(unsigned i=0;i<s.length();i++)w+=(glyphs[s[i]-32][0]*height+8)/16;return w;

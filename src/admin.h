@@ -22,20 +22,19 @@ void networkBoot(){
  if(parseIP(netSetting,ip,gw,mask))WiFi.config(ip,gw,mask,gw);
 }
 // 5.1 sends a raw app image. Only the inactive OTA partition is written.
-esp_err_t rebootAfterReply(httpd_req_t *r){
+esp_err_t rebootAfterReply(Command *r){
  reply(r,200,"OK");delay(500);ESP.restart();return ESP_OK;
 }
-esp_err_t receiveOTA(httpd_req_t *r){
+esp_err_t receiveOTA(Command *r){
  const auto *target=esp_ota_get_next_update_partition(nullptr);
- if(trial||!target||r->content_len<65536||r->content_len>target->size||
-    header(r,"X-Size").toInt()!=r->content_len)return reply(r,400);
+ if(trial||!target||r->size<65536||r->size>target->size)return reply(r,400);
  esp_ota_handle_t ota;
  if(esp_ota_begin(target,OTA_WITH_SEQUENTIAL_WRITES,&ota)!=ESP_OK)return reply(r,500);
- static char buf[2048];
+ static char buf[1024];
  size_t pos=0,bytes=0;bool matched=false;
  uint32_t start=millis();
- while(bytes<r->content_len){
-  int n=httpd_req_recv(r,buf,min(sizeof buf,r->content_len-bytes));
+ while(bytes<r->size){
+  int n=min(sizeof buf,size_t(r->size-bytes));if(!r->read(buf,n))n=0;
   if(n<=0||millis()-start>110000||(!bytes&&(uint8_t)buf[0]!=0xe9)||esp_ota_write(ota,buf,n)!=ESP_OK){
    esp_ota_abort(ota);return reply(r,400,"Invalid upload");
   }
@@ -49,9 +48,10 @@ esp_err_t receiveOTA(httpd_req_t *r){
  if(esp_ota_set_boot_partition(target)!=ESP_OK)return reply(r,500);
  return rebootAfterReply(r);
 }
-esp_err_t networkRoute(httpd_req_t *r){
- if(r->method==HTTP_GET){
-  httpd_resp_set_hdr(r,"X-Live-Key",sessionKey.c_str());
+esp_err_t networkRoute(Command *r){
+ if(!r->write){
+  String extra;{Lock lock;extra=cfg.substring(21);}
+  r->extra=extra;
   String value=WiFi.localIP().toString()+","+WiFi.gatewayIP().toString()+","+WiFi.subnetMask().toString()+","+(trial?"trial":"saved")+","+(netSetting=="dhcp"?"dhcp":"static");
   return reply(r,200,value.c_str());
  }

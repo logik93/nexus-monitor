@@ -161,6 +161,7 @@ var samples []Status
 var current Status
 var connected bool
 var lastFrame frame
+var moreSlots bool
 var draft []byte
 var host, tab int
 var perfLines []string
@@ -193,7 +194,7 @@ func format(s Status, id int) (string, int) {
 			v = -1
 		}
 	case 6:
-		v = int(s.HTTPMs)
+		v = int(s.TCPMs)
 		if s.Transport == "UDP" {
 			v = int(s.UDPms)
 		}
@@ -273,7 +274,7 @@ func statusColor() (string, uint32, int) {
 func compact() {
 	begin(404, 422)
 	text(20, 16, "N E X U S", 2, fg)
-	text(113, 16, "/  5.4.0", 2, mint)
+	text(113, 16, "/  6.0.0", 2, mint)
 	label, c, _ := statusColor()
 	right(383, 16, "•  "+label, 2, c)
 	panel(15, 51, 374, 297, black)
@@ -289,12 +290,16 @@ func compact() {
 	if recording {
 		prompt = "Test w toku • Zaloguj się"
 	}
-	btn(15, 362, 374, 44, "admin", prompt, true)
+	if recording {
+		prompt = "Test • Logowanie"
+	}
+	btn(15, 362, 193, 44, "admin", prompt, true)
+	btn(216, 362, 173, 44, "usbsetup", "Konfiguracja USB", false)
 }
 func login() {
 	begin(404, 422)
 	text(22, 18, "Administracja", 4, fg)
-	text(22, 57, "Użyj danych logowania panelu ESP32.", 1, muted)
+	text(22, 57, "ESP32  •  TCP 49754  •  konto admin", 1, muted)
 	for i, label := range []string{"Adres IP urządzenia", "Login", "Hasło"} {
 		y := 94 + i*75
 		id := fmt.Sprint(i)
@@ -370,14 +375,37 @@ func admin() {
 		btn(361, 449, 156, 34, "lcd", "Wznów LCD", false)
 		text(38, 502, "Po utracie Windows przejdź na Proxmox", 1, fg)
 		btn(422, 494, 95, 34, "opt20", options(20)[draft[20]-48], false)
-		text(38, 548, "Edycja dotyczy wybranego profilu.", 1, muted)
-		text(38, 573, "Przycisk PC zmienia źródło na wyświetlaczu.", 1, muted)
+		if len(draft) == 33 {
+			label := "Dodatkowe wiersze i wykresy"
+			if moreSlots {
+				label = "Wróć do ustawień podstawowych"
+			}
+			btn(38, 542, 478, 36, "moreSlots", label, false)
+			text(38, 586, "Ukryj wyłącza pozycję. LCD sam przełącza strony.", 0, muted)
+		} else {
+			text(38, 548, "Edycja dotyczy wybranego profilu.", 1, muted)
+			text(38, 573, "Przycisk PC zmienia źródło na wyświetlaczu.", 1, muted)
+		}
 		btn(565, 131, 170, 35, "win", "Windows 11", host == 0)
 		btn(745, 131, 174, 35, "pve", "Proxmox", host == 1)
-		for i, pos := range []int{16 + host, 5 * host, 5*host + 1, 5*host + 2, 5*host + 3, 4 + 5*host, 12 + host*2, 13 + host*2, 10, 11, 19, 18} {
-			y := 177 + i*32
-			text(568, y+5, []string{"Rozmiar fontu", "Wiersz 1", "Wiersz 2", "Wiersz 3", "Wiersz 4", "Kolor", "Wykres 1", "Wykres 2", "Zmiana ekranu", "Odświeżanie", "Jasność", "Historia"}[i], 1, muted)
-			btn(710, y, 209, 28, fmt.Sprint("opt", pos), options(pos)[draft[pos]-48], false)
+		if moreSlots && len(draft) == 33 {
+			for i := 0; i < 6; i++ {
+				pos := 21 + host*6 + i
+				y := 185 + i*48
+				label := fmt.Sprintf("Wiersz %d", 5+i)
+				if i >= 4 {
+					label = fmt.Sprintf("Wykres %d", i-1)
+				}
+				text(568, y+5, label, 1, muted)
+				btn(710, y, 209, 34, fmt.Sprint("opt", pos), options(pos)[draft[pos]-48], false)
+			}
+			text(568, 490, "Zostaw min. 1 wiersz i 1 wykres.", 1, muted)
+		} else {
+			for i, pos := range []int{16 + host, 5 * host, 5*host + 1, 5*host + 2, 5*host + 3, 4 + 5*host, 12 + host*2, 13 + host*2, 10, 11, 19, 18} {
+				y := 177 + i*32
+				text(568, y+5, []string{"Rozmiar fontu", "Wiersz 1", "Wiersz 2", "Wiersz 3", "Wiersz 4", "Kolor", "Wykres 1", "Wykres 2", "Zmiana ekranu", "Odświeżanie", "Jasność", "Historia"}[i], 1, muted)
+				btn(710, y, 209, 28, fmt.Sprint("opt", pos), options(pos)[draft[pos]-48], false)
+			}
 		}
 		btn(566, 570, 134, 34, "reset", "Cofnij zmiany", false)
 		btn(710, 570, 209, 34, "save", "Zapisz układ", true)
@@ -386,7 +414,7 @@ func admin() {
 		text(42, 138, "Wydajność ESP32", 3, fg)
 		right(910, 142, "Próbkowanie co 2 s", 1, mint)
 		if len(perfLines) == 0 {
-			text(42, 195, "Oczekiwanie na firmware 5.4.0…", 1, muted)
+			text(42, 195, "Oczekiwanie na firmware 6.0.0…", 1, muted)
 		}
 		for i, line := range perfLines {
 			if i >= 9 {
@@ -419,7 +447,7 @@ func admin() {
 		}
 		box(42, 514, 870, 1, edge)
 		btn(42, 538, 208, 41, "ota", "Wgraj firmware OTA", false)
-		text(268, 549, "Wybierz lokalny plik OTA.bin dla IdeaSpark z firmware 5.1 lub nowszym.", 1, muted)
+		text(268, 549, "Wybierz lokalny plik OTA.bin dla IdeaSpark z firmware 5.8 lub nowszym.", 1, muted)
 	} else {
 		panel(20, 116, 914, 503, card)
 		text(40, 135, "Dziennik Windows", 3, fg)
@@ -434,9 +462,9 @@ func admin() {
 		if v.Sent < baseline.Sent || v.Pings < baseline.Pings {
 			baseline = Status{}
 		}
-		text(40, 175, fmt.Sprintf("Tryb  %s     Wysłane  %d     Błędy  %d     Ponowienia  %d     Ostatni HTTP  %d ms", v.Transport, v.Sent-baseline.Sent, v.Failed-baseline.Failed, v.Retries-baseline.Retries, v.HTTPMs), 1, mint)
+		text(40, 175, fmt.Sprintf("Tryb  %s     Wysłane  %d     Błędy  %d     Ponowienia  %d     Ostatni TCP  %d ms", v.Transport, v.Sent-baseline.Sent, v.Failed-baseline.Failed, v.Retries-baseline.Retries, v.TCPMs), 1, mint)
 		text(40, 204, fmt.Sprintf("UDP  %d OK  /  %d bez ACK     UDP  %d ms     Ping  %s     Brak ICMP  %d z %d", v.UDPok-baseline.UDPok, v.UDPmiss-baseline.UDPmiss, v.UDPms, pingText(v), v.PingFails-baseline.PingFails, v.Pings-baseline.Pings), 1, fg)
-		text(40, 232, fmt.Sprintf("CPU  %d ms     RAM  %d ms     GPU  %d ms     Maks. HTTP od startu  %d ms", v.CPUMs, v.RAMMs, v.GPUMs, v.MaxMs), 1, muted)
+		text(40, 232, fmt.Sprintf("CPU  %d ms     RAM  %d ms     GPU  %d ms     Maks. TCP od startu  %d ms", v.CPUMs, v.RAMMs, v.GPUMs, v.MaxMs), 1, muted)
 		gw := "Brama bez pomiarów"
 		if v.Gateway != "" {
 			gw = fmt.Sprintf("Brama %s  •  braki %d z %d", v.Gateway, v.GatewayFails-baseline.GatewayFails, v.GatewaySamples-baseline.GatewaySamples)
@@ -472,7 +500,7 @@ var baseline Status
 func setRadio(data string) bool {
 	lines := strings.Split(data, "\n")
 	h := lines[0]
-	if len(h) != 5 || h[0]-48 > 2 || h[1]-48 > 1 || h[2]-48 > 1 || h[3] != ' ' || h[4]-48 > 1 {
+	if len(h) != 5 || h[0]-48 > 2 || h[1]-48 > 9 || h[2]-48 > 1 || h[3] != ' ' || h[4]-48 > 1 {
 		return false
 	}
 	for i := range radioCfg {
@@ -484,14 +512,45 @@ func setRadio(data string) bool {
 	return true
 }
 
-var radioLabels = [][]string{{"Domyślny", "b/g/n • 20 MHz", "b/g • 20 MHz"}, {"Sterownik", "19,5 dBm"}, {"HTTP", "UDP + HTTP"}}
+var radioLabels = [][]string{{"Domyślny", "b/g/n • 20 MHz", "b/g • 20 MHz"}, {"Sterownik", "19,5 dBm", "8,5 dBm", "11 dBm", "13 dBm", "15 dBm", "17 dBm", "18,5 dBm", "19 dBm", "9,5 dBm"}, {"TCP", "UDP + TCP"}}
+
+var editingIP, trialIP bool
+var ipForm [3]string
 
 func radioView() {
 	panel(20, 116, 914, 503, card)
 	text(42, 138, "Sieć  /  ESP32", 3, fg)
+	if editingIP {
+		text(42, 185, "Adres urządzenia • po zmianie zaloguj się na nowym IP i potwierdź w ciągu 120 s.", 1, muted)
+		for i, label := range []string{"Adres IP", "Brama", "Maska podsieci"} {
+			id := fmt.Sprint("addr", i)
+			v := ipForm[i]
+			if focus == fmt.Sprint(i) {
+				v += "|"
+			}
+			y := 235 + 60*i
+			text(42, y+8, label, 1, muted)
+			btn(238, y, 365, 38, id, v, false)
+		}
+		btn(42, 508, 160, 40, "ipback", "Wróć", false)
+		if trialIP {
+			btn(225, 508, 260, 40, "ipconfirm", "Potwierdź adres IP", true)
+		} else {
+			btn(225, 508, 190, 40, "ipdhcp", "Testuj DHCP", false)
+			btn(434, 508, 230, 40, "ipapply", "Testuj stały adres", true)
+		}
+		text(42, 571, "Po potwierdzeniu zaktualizuj adres w usłudze i na pozostałych hostach.", 1, muted)
+		return
+	}
+	btn(258, 131, 207, 34, "faults", "Historia awarii", false)
 	btn(481, 131, 232, 34, "cable", "USB • wybierz port COM", false)
 	text(42, 417, fmt.Sprintf("USB  %s  %s     Potwierdzone pomiary  %d", current.USBPort, current.USBStatus, current.USBok), 1, mint)
 	btn(727, 131, 185, 34, "readRadio", "Odczytaj z ESP32", false)
+	if !radioTest {
+		btn(357, 538, 203, 42, "ipread", "Adres IP ESP32", false)
+	}
+	btn(584, 538, 158, 42, "webstop", "WWW i hasła", false)
+	btn(753, 538, 159, 42, "webtest", "Wynik testu", false)
 	if !radioReady {
 		text(42, 206, "Kliknij Odczytaj z ESP32, aby sprawdzić ustawienia sieci.", 1, muted)
 		return

@@ -15,7 +15,7 @@ $dir=Join-Path $env:ProgramFiles "NexusMonitor"
 $svc=Get-Service NexusMonitor -ErrorAction SilentlyContinue
 if($svc){Stop-Service NexusMonitor}
 New-Item $dir -ItemType Directory -Force | Out-Null
-Copy-Item "$PSScriptRoot\Nexus-5.4.0.exe" "$dir\nexus.exe" -Force
+Copy-Item "$PSScriptRoot\Nexus-6.0.0.exe" "$dir\nexus.exe" -Force
 Set-Content "$dir\nexus.conf" "$ip $key $Role" -Encoding ASCII
 icacls.exe "$dir\nexus.conf" /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' '*S-1-5-19:R'
 if($LASTEXITCODE){throw 'ACL'}

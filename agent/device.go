@@ -1,14 +1,10 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
-	"strconv"
 	"strings"
-	"time"
 )
 
 func validIP(ip string) bool {
@@ -16,7 +12,7 @@ func validIP(ip string) bool {
 	return a.To4() != nil && a.IsPrivate() && !strings.Contains(ip, ":")
 }
 
-var unauthorized = fmt.Errorf("Nieprawidłowy login lub hasło (HTTP 401).")
+var unauthorized = fmt.Errorf("Nieprawidłowy login lub hasło (kod 401).")
 
 func responseError(code int) error {
 	switch code {
@@ -25,44 +21,48 @@ func responseError(code int) error {
 	case 401:
 		return unauthorized
 	case 403:
-		return fmt.Errorf("ESP32 odmówiło wykonania polecenia (HTTP 403).")
+		return fmt.Errorf("ESP32 odmówiło wykonania polecenia (kod 403).")
 	default:
-		return fmt.Errorf("ESP32 odrzuciło operację (HTTP %d).", code)
+		return fmt.Errorf("ESP32 odrzuciło operację (kod %d).", code)
 	}
 }
 
 type device struct{ ip, user, password string }
 
 func (d device) send(path string, body []byte) ([]byte, error) {
+	return d.sendExtra(path, body, nil)
+}
+func (d device) sendExtra(path string, body []byte, extra *string) ([]byte, error) {
 	if !validIP(d.ip) || d.user == "" || d.password == "" {
 		return nil, fmt.Errorf("Podaj prywatny adres IPv4, login i hasło.")
 	}
-	method := "GET"
-	wait := 4 * time.Second
-	if body != nil {
-		method = "POST"
+	if d.user != "admin" {
+		return nil, unauthorized
 	}
-	if path == "/ota" {
-		wait = 110 * time.Second
+	op := map[string]byte{"/preview": 1, "/edit": 2, "/lcd": 3, "/health": 4, "/guests": 5, "/faults": 6, "/webtest": 7, "/perf": 8, "/study": 9, "/radio": 10, "/network": 11, "/ota": 12, "/www": 13, "/password": 14}[path]
+	if op == 0 {
+		return nil, fmt.Errorf("Nieznane polecenie")
 	}
-	req, e := http.NewRequest(method, "http://"+d.ip+path, bytes.NewReader(body))
+	ans, e := exchange58(context.Background(), d.ip, d.password, op, body)
 	if e != nil {
 		return nil, e
 	}
-	req.SetBasicAuth(d.user, d.password)
-	req.Header.Set("X-Panel", "1")
-	req.Header.Set("X-Size", strconv.Itoa(len(body)))
-	req.Header.Set("Content-Type", "application/octet-stream")
-	c := http.Client{Timeout: wait, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: client.CheckRedirect}
-	resp, e := c.Do(req)
-	if e != nil {
-		return nil, fmt.Errorf("Brak odpowiedzi ESP32. Sprawdź adres i sieć.")
-	}
-	defer resp.Body.Close()
-	if err := responseError(resp.StatusCode); err != nil {
+	if err := responseError(ans.code); err != nil {
 		return nil, err
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, 65536))
+	data := ans.data
+	if extra != nil {
+		v := ans.extra
+		if len(v) == 12 {
+			for i, c := range []byte(v) {
+				if c < '0' || c > ':' || (i < 6 && (c == '8' || c == '9')) {
+					return nil, fmt.Errorf("Błędny układ ESP32")
+				}
+			}
+			*extra = v
+		}
+	}
+	return data, nil
 }
 
 type frame struct {
@@ -73,7 +73,7 @@ type frame struct {
 
 func decode(b []byte) (frame, error) {
 	var f frame
-	bad := fmt.Errorf("Wymagany jest NEXUS 5.1 lub 5.2 z podglądem RLE.")
+	bad := fmt.Errorf("Wymagany jest NEXUS 5.8 lub nowszy z podglądem RLE.")
 	if len(b) < 35 || b[31] != 'R' || (len(b)-32)%3 != 0 {
 		return f, bad
 	}

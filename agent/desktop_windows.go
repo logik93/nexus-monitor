@@ -92,7 +92,7 @@ type result struct {
 var uploading, starting bool
 var serviceIP string
 
-func alert(s string) { call("MessageBoxW", hwnd, ptr(u(s)), ptr(u("NEXUS   /   5.4.0")), 0x40) }
+func alert(s string) { call("MessageBoxW", hwnd, ptr(u(s)), ptr(u("NEXUS   /   6.0.0")), 0x40) }
 func yes(s string) bool {
 	return call("MessageBoxW", hwnd, ptr(u(s)), ptr(u("NEXUS   /   Potwierdzenie")), 0x134) == 6
 }
@@ -163,6 +163,8 @@ func menu(labels []string, skip bool) int {
 	return int(n) - 1
 }
 func logout() {
+	forgetKey()
+	editingIP = false
 	if recording {
 		checkpoint(time.Now())
 	}
@@ -180,6 +182,7 @@ func logout() {
 	fields[2] = ""
 	notice = ""
 	draft = nil
+	moreSlots = false
 	lastFrame = frame{}
 	drawUI()
 	resize()
@@ -211,12 +214,20 @@ func networkJob(op string, body []byte) {
 			path = "/study"
 		case "readRadio", "testRadio", "confirmRadio", "undoRadio":
 			path = "/radio"
+		case "ipread", "ipset", "ipconfirm":
+			path = "/network"
+		case "webstop":
+			path = "/www"
 		case "login":
 			path = "/preview"
 		case "save", "flip", "charts":
 			path = "/edit"
 		}
-		b, e := d.send(path, body)
+		var extra string
+		b, e := d.sendExtra(path, body, &extra)
+		if path == "/preview" && body == nil && e != nil && e != unauthorized {
+			b, e = d.sendExtra(path, body, &extra)
+		}
 		if op == "startStudy" || op == "barsStudy" {
 			// Queue admission and actual start are distinct. Also handle a lost POST response.
 			if e != unauthorized {
@@ -238,6 +249,9 @@ func networkJob(op string, body []byte) {
 		if e == nil {
 			if path == "/preview" {
 				r.frame, e = decode(b)
+				if e == nil {
+					r.frame.cfg += extra
+				}
 			} else {
 				r.data = string(b)
 			}
@@ -279,7 +293,7 @@ func receiveResult() {
 				logout()
 				view = 1
 				focus = "2"
-				notice = "ESP32 wymaga logowania (HTTP 401)."
+				notice = "ESP32 wymaga logowania."
 				drawUI()
 				return
 			}
@@ -325,8 +339,30 @@ func receiveResult() {
 				radioTest = false
 				radioReady = false
 				notice = "Zapisano profil. Odczytaj ustawienia ponownie."
-			case "health", "guests":
+			case "ipread":
+				parts := strings.Split(r.data, ",")
+				if len(parts) == 5 && tab == 3 {
+					copy(ipForm[:], parts[:3])
+					trialIP = parts[3] == "trial"
+					focus = "0"
+					editingIP = true
+					notice = "Adres ESP32 • " + parts[4]
+				}
+			case "ipset":
+				logout()
+				alert("Restart ESP32. Zaloguj się na nowym IP. Sieć i UDP → Adres IP ESP32 → Potwierdź adres IP w ciągu 120 s.")
+				return
+			case "ipconfirm":
+				editingIP = false
+				notice = "Adres zapisany. Zmień IP agenta w Usługa i aktualizacje."
+			case "webstop":
 				alert(r.data)
+			case "health", "guests", "faults", "webtest":
+				alert(r.data)
+			case "password":
+				logout()
+				alert("Hasło zapisane. Poczekaj na restart ESP32 i zaloguj się ponownie.")
+				return
 			case "ota":
 				logout()
 				alert("ESP32 potwierdziło zapis. Poczekaj na restart.")
@@ -383,6 +419,10 @@ func otaFile() {
 	}
 }
 func click(id string) {
+	if id == "usbsetup" && view == 0 {
+		elevate("usbsetup")
+		return
+	}
 	activity = time.Now()
 	if id == "" || uploading || starting {
 		return
@@ -431,6 +471,7 @@ func click(id string) {
 		return
 	}
 	if strings.HasPrefix(id, "tab") {
+		editingIP = false
 		tab = int(id[3] - 48)
 		if tab == 4 && !busy {
 			perfLines = nil
@@ -449,6 +490,35 @@ func click(id string) {
 		return
 	}
 	if !busy && tab == 3 {
+		if editingIP {
+			switch id {
+			case "addr0", "addr1", "addr2":
+				focus = id[4:]
+			case "ipback":
+				editingIP = false
+			case "ipconfirm":
+				networkJob(id, []byte("confirm"))
+			case "ipapply", "ipdhcp":
+				data := "dhcp"
+				if id == "ipapply" {
+					if !validIP(ipForm[0]) || !validIP(ipForm[1]) {
+						notice = "Sprawdź adres i bramę."
+						drawUI()
+						return
+					}
+					data = strings.Join(ipForm[:], ",")
+				}
+				if yes("Rozpocząć test IP i ponownie uruchomić ESP32?") {
+					networkJob("ipset", []byte(data))
+				}
+			}
+			drawUI()
+			return
+		}
+		if id == "ipread" {
+			networkJob(id, nil)
+			return
+		}
 		if id == "cable" {
 			choosePort()
 			return
@@ -463,6 +533,20 @@ func click(id string) {
 		}
 		switch id {
 		case "readRadio":
+			networkJob(id, nil)
+		case "webstop":
+			i := menu([]string{"Stan i pierwsze hasło WWW", "Włącz panel WWW", "Wyłącz WWW na stałe", "Wstrzymaj na 10 min", "Wstrzymaj na 30 min", "Zmień hasło WWW (view)", "Zmień hasło NEXUS (admin)"}, false)
+			if i == 5 || i == 6 {
+				changePassword(i == 5)
+				return
+			}
+			if i == 0 {
+				networkJob(id, nil)
+			}
+			if i > 0 && i < 5 {
+				networkJob(id, []byte([]string{"", "on", "off", "10", "30"}[i]))
+			}
+		case "faults", "webtest":
 			networkJob(id, nil)
 		case "confirmRadio":
 			networkJob(id, []byte("confirm"))
@@ -488,7 +572,7 @@ func click(id string) {
 	}
 	if strings.HasPrefix(id, "opt") {
 		pos, _ := strconv.Atoi(id[3:])
-		skip := pos < 4 || pos == 12 || pos == 13
+		skip := pos < 4 || pos == 12 || pos == 13 || (pos >= 21 && pos < 27)
 		if n := menu(options(pos), skip); n >= 0 {
 			draft[pos] = byte(48 + n)
 			notice = "Niezapisane zmiany"
@@ -497,6 +581,8 @@ func click(id string) {
 		return
 	}
 	switch id {
+	case "moreSlots":
+		moreSlots = !moreSlots
 	case "win":
 		host = 0
 	case "pve":
@@ -519,7 +605,7 @@ func click(id string) {
 			networkJob(id, []byte(id))
 		case "save":
 			networkJob("save", append([]byte(nil), draft...))
-		case "health", "guests":
+		case "health", "guests", "faults":
 			networkJob(id, nil)
 		case "ota":
 			otaFile()
@@ -531,6 +617,21 @@ func key(k uintptr) {
 	activity = time.Now()
 	if k == 27 && !uploading && !starting {
 		logout()
+		return
+	}
+	if editingIP && view == 2 && tab == 3 && !busy {
+		i, _ := strconv.Atoi(focus)
+		if i < 0 || i > 2 {
+			return
+		}
+		if k == 9 {
+			focus = strconv.Itoa((i + 1) % 3)
+		} else if k == 8 && len(ipForm[i]) > 0 {
+			ipForm[i] = ipForm[i][:len(ipForm[i])-1]
+		} else if (k == 46 || k >= 48 && k <= 57) && len(ipForm[i]) < 15 {
+			ipForm[i] += string(rune(k))
+		}
+		drawUI()
 		return
 	}
 	if view != 1 || busy {

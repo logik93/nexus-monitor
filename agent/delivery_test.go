@@ -3,8 +3,8 @@
 package main
 
 import (
-	"net/http"
-	"net/http/httptest"
+	"context"
+
 	"os"
 	"strings"
 	"sync/atomic"
@@ -15,25 +15,24 @@ import (
 func TestRetryAndSlowSensor(t *testing.T) {
 	var received int32
 	ready := make(chan bool, 1)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("id") != "win" || r.Header.Get("X-Key") != "test-key" || len(strings.Split(r.Header.Get("X-Diag"), ",")) != 9 {
-			t.Error("telemetry headers")
+	old := metricExchange
+	defer func() { metricExchange = old }()
+	metricExchange = func(ctx context.Context, ip, key string, op byte, data []byte) (answer58, error) {
+		if ip != "192.168.1.103" || key != "test-key" || op != 21 || len(strings.Split(string(data), ",")) != 9 {
+			t.Error("telemetry")
 		}
 		if atomic.AddInt32(&received, 1) == 1 {
-			w.WriteHeader(503)
-			return
+			return answer58{code: 503}, nil
 		}
-		w.Header().Set("X-Rate", "500")
-		w.Write([]byte("ok"))
 		select {
 		case ready <- true:
 		default:
 		}
-	}))
-	defer server.Close()
+		return answer58{rate: 500, code: 200}, nil
+	}
 	dir := t.TempDir()
 	t.Setenv("CREDENTIALS_DIRECTORY", dir)
-	if e := os.WriteFile(dir+"/nexus.conf", []byte(strings.TrimPrefix(server.URL, "http://")+" test-key win"), 0600); e != nil {
+	if e := os.WriteFile(dir+"/nexus.conf", []byte("192.168.1.103 test-key win"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	stop := make(chan struct{})

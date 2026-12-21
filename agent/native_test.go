@@ -65,7 +65,7 @@ func TestWindowsLayout(t *testing.T) {
 	}
 	compact()
 	save("Monitor")
-	if at(199, 380) != "admin" {
+	if at(199, 380) != "admin" || at(290,380)!="usbsetup" {
 		t.Fatal("missing administration")
 	}
 	login()
@@ -89,6 +89,20 @@ func TestWindowsLayout(t *testing.T) {
 		save(fmt.Sprint("Admin", tab))
 		if tab == 3 && at(501, 148) != "cable" {
 			t.Fatal("missing port selector")
+		}
+	}
+}
+
+func TestExtraSlots(t *testing.T) {
+	tab = 0
+	host = 0
+	draft = []byte("013400134102030311190::::::::::::")
+	moreSlots = true
+	defer func() { moreSlots = false; host = 0 }()
+	for host = 0; host < 2; host++ {
+		admin()
+		if at(750, 190) != fmt.Sprint("opt", 21+6*host) || at(750, 430) != fmt.Sprint("opt", 26+6*host) {
+			t.Fatal(host)
 		}
 	}
 }

@@ -28,7 +28,7 @@ func choosePort() {
 		elevate("port-OFF")
 		return
 	}
-	if yes("Włączyć pomiary przez " + ports[idx] + "? Wybierz wyłącznie port płytki NEXUS z firmware 5.4.0. Zamknij monitor portu szeregowego. Otwarcie portu może zresetować płytkę.") {
+	if yes("Włączyć pomiary przez " + ports[idx] + "? Wybierz wyłącznie port płytki NEXUS z firmware 6.0.0. Zamknij monitor portu szeregowego. Otwarcie portu może zresetować płytkę.") {
 		elevate("port-" + ports[idx])
 	}
 }

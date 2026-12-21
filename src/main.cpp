@@ -1,6 +1,20 @@
+#include <esp_arduino_version.h>
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_flash.h>
+#include <esp_heap_caps.h>
+uint32_t chipBytes=0,flashHz=0;
+TaskHandle_t renderTask=nullptr,udpTask=nullptr,usbTask=nullptr,watchTask=nullptr;
+uint32_t reserveBytes(TaskHandle_t task){return task?uxTaskGetStackHighWaterMark(task):0;}
+
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+#include <esp_rom_crc.h>
+#define crc32_le esp_rom_crc32_le
+#define NEXUS_PWM ledcWriteChannel
+#else
 #include <esp32/rom/crc.h>
+#define NEXUS_PWM ledcWrite
+#endif
 #include "strips.h"
 #include <memory>
 #include <Preferences.h>
@@ -67,7 +81,13 @@ void initLCD(){
 #endif
  tft.setRotation(3);
  tft.setSwapBytes(false); // LCD buffer is already in big-endian RGB565
- ledcAttachPin(TFT_BL,5);ledcWrite(5,(cfg[19]-47)*255/10);
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+ static bool attached=false;
+ if(!attached)attached=ledcAttachChannel(TFT_BL,5000,8,5);
+#else
+ ledcAttachPin(TFT_BL,5);
+#endif
+ NEXUS_PWM(5,(cfg[19]-47)*255/10);
  if(watching)monitorKeys();
 }
 void box(int x,int y,int w,int h,uint16_t c){
@@ -123,6 +143,7 @@ void displayFrame(){
  if(!lcd)return;
  tft.pushImage(0,0,240,135,fb);
 }
+bool secondSheet=false;
 void draw(){
  uint32_t beginDraw=millis();
  static int prior=-1;
@@ -133,11 +154,15 @@ void draw(){
  static int hue=-1;if(hue!=accent){label(7,4,page?"PROXMOX":"WIN 11",accent);hue=accent;}
  bool late=screenLive(page)&&millis()-screen[page].at>=4000;
  label(233,4,page==0&&screenUSB?"USB":WiFi.status()!=WL_CONNECTED?"NO WIFI":!screenLive(page)?"OFFLINE":late?"DELAY":page&&!screenLive(2)?"VM OFF":"LIVE",late?0xfd20:screenLive(page)?0xffff:0xf986,true);
- int count=0,index=0;
- for(int i=0;i<(charts?2:4);i++)if(cfg[charts?12+page*2+i:base+i]!=':')count++;
+ int list[8],total=enabledSlots(cfg,page,charts,list),limit=charts?2:4;
+ int start=total>limit&&secondSheet?limit:0;
+ int count=min(limit,total-start),index=0;
+ box(110,0,24,3,0x0842);
+ if(total>limit){box(110,0,10,3,start?0x4208:accent);box(124,0,10,3,start?accent:0x4208);}
+
  int sizes[]={12,16,22};
- for(int i=0;i<(charts?2:4);i++){
- int m=cfg[charts?12+page*2+i:base+i]-48;if(m==10)continue;
+ for(int i=0;i<count;i++){
+ int m=list[start+i];
  int id=sourceFor(page,m),v=metric(id,m);
  int gap=112/count, y=22+index++*gap,sz=sizes[cfg[16+page]-48];
  int height=min(sz,charts?gap-33:gap-6);
@@ -182,14 +207,22 @@ void flushLCD(bool reset){
 #include "routes.h"
 #include "usb.h"
 void setup(){
+ renderTask=xTaskGetCurrentTaskHandle();
+ esp_flash_get_physical_size(nullptr,&chipBytes);
+ flashHz=ESP.getFlashChipSpeed();
  Serial.begin(115200);delay(250);
- Serial.printf("NEXUS IDEASPARK 5.4.0 reset=%d\n",int(esp_reset_reason()));
+ Serial.printf("NEXUS IDEASPARK 6.0.0 reset=%d\n",int(esp_reset_reason()));
  pinMode(21,INPUT_PULLUP);fb=(uint16_t*)malloc(64800);if(!fb)abort();
  prefs.begin("nexus",false);cfg=prefs.isKey("layout")?prefs.getString("layout"):"0134001341020303";
  if(cfg.length()==16)cfg+="11190";
  if(prefs.isKey("layout5"))cfg=prefs.getString("layout5","");
- if(!validLayout(cfg))cfg="013400134102030311190";
- ledcSetup(5,5000,8);memset(history,255,sizeof history);bl=HIGH;
+ if(prefs.isKey("layout55"))cfg=prefs.getString("layout55",cfg);
+ if(cfg.length()==21)cfg+="::::::::::::";
+ if(!validLayout(cfg))cfg="013400134102030311190::::::::::::";
+#if ESP_ARDUINO_VERSION_MAJOR < 3
+ ledcSetup(5,5000,8);
+#endif
+ memset(history,255,sizeof history);bl=HIGH;
  bool setupRequested=false;
  if(digitalRead(21)==LOW){
   uint32_t start=millis();
@@ -224,6 +257,7 @@ void setup(){
  else Serial.println("ERROR");
  }delay(10);}
  }
+ openJournal();
  WiFi.onEvent(linkEvent,ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
  WiFi.onEvent(linkEvent,ARDUINO_EVENT_WIFI_STA_GOT_IP);
  Serial.println("WiFi connecting");WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setSleep(false);networkBoot();setupRadio();WiFi.setAutoReconnect(true);WiFi.begin(WIFI_NAME.c_str(),WIFI_PASS.c_str());
@@ -233,10 +267,14 @@ void setup(){
  for(auto &q:inbox){q=xQueueCreate(1,sizeof(Reading));if(!q)abort();}
  initMeter();
  {PictureLock frame;draw();}
- authValue="Basic "+base64::encode("admin:"+ADMIN_PASS);
+ char key[17];snprintf(key,sizeof key,"%08x%08x",esp_random(),esp_random());
+ viewCode=prefs.isKey("webPass6")?prefs.getString("webPass6",""):"";
+ if(viewCode.length()<12){viewCode=key;if(!prefs.putString("webPass6",viewCode))abort();}
+ authValue="Basic "+base64::encode("view:"+viewCode);
  authValue.replace("\n","");authValue.replace("\r","");
- char key[33];snprintf(key,sizeof key,"%08x%08x%08x%08x",esp_random(),esp_random(),esp_random(),esp_random());
- sessionKey=key;if(sessionKey.length()!=32)abort();
+ webEnabled=prefs.getBool("web58",false);
+ if(!webEnabled){web.stopped(millis());baseWeb=webStats(millis());}
+ if(xTaskCreatePinnedToCore(nativeWorker,"nexusTCP",11264,nullptr,1,nullptr,1)!=pdPASS)abort();
  if(udpFd>=0){
   udpWorker=xTaskCreatePinnedToCore([](void*){
    uint32_t last=millis();
@@ -244,19 +282,19 @@ void setup(){
     uint32_t now=millis();if(now-last>pollMax)pollMax=now-last;last=now;
     udpPoll();vTaskDelay(3);
    }
-  },"udpRx",6144,nullptr,3,nullptr,0)==pdPASS;
+  },"udpRx",6144,nullptr,3,&udpTask,0)==pdPASS;
  }
  usbWorker=xTaskCreatePinnedToCore([](void*){
   for(;;){cable::poll();vTaskDelay(5);}
- },"usbRx",5120,nullptr,2,nullptr,1)==pdPASS;
+ },"usbRx",5120,nullptr,2,&usbTask,1)==pdPASS;
  networkWorker=xTaskCreatePinnedToCore([](void*){
-  for(;;){serviceNetwork();vTaskDelay(pdMS_TO_TICKS(50));}
- },"netWatch",4096,nullptr,2,nullptr,0)==pdPASS;
+  for(;;){if(checkPower.exchange(false))applyPower();serviceNetwork();vTaskDelay(pdMS_TO_TICKS(50));}
+ },"netWatch",6656,nullptr,2,&watchTask,0)==pdPASS;
  monitorKeys();Serial.println("Routes ready");
 }
 void loop(){
  if(!usbWorker)cable::poll();
- if(!networkWorker)serviceNetwork();
+ if(!networkWorker){if(checkPower.exchange(false))applyPower();serviceNetwork();}
  static uint32_t udpAt=0;if(!udpWorker&&millis()-udpAt>=5){udpAt=millis();udpPoll();}
  if(radioTrial&&millis()-radioSince>=120000)ESP.restart();
  delay(1);
@@ -282,13 +320,14 @@ void loop(){
  static uint32_t report=0;
  if(now-report>3000){
  report=now;
- Serial.printf("up=%lu wifi=%d IP=%s http=%d lcd=%d BL=%d heap=%u\n",now/1000,int(WiFi.status()),WiFi.localIP().toString().c_str(),WiFi.status()==WL_CONNECTED,lcd,bl,ESP.getFreeHeap());
+ Serial.printf("up=%lu wifi=%d IP=%s native=%d http=%d lcd=%d BL=%d heap=%u\n",now/1000,int(WiFi.status()),WiFi.localIP().toString().c_str(),int(ready58.load()),api!=nullptr,lcd,bl,ESP.getFreeHeap());
  }
  if(trial&&millis()-trialStart>120000)ESP.restart();
  bool redraw=act||hasAction,skipSPI=false,forceLCD=false;
  {
   Lock lock;
   now=millis();
+  if(act&&duration>=3000&&webEnabled&&web.phase!=WebSwitch::Online)wakeWeb=true;
   if(act&&study.phase>=0)study.finish(now,true);
   if(study.advance(now)){redraw=true;forceLCD=true;}
   if(hasAction){
@@ -311,6 +350,15 @@ void loop(){
   wasLive=win;
   int seconds[]={0,5,10,30};int interval=seconds[cfg[10]-48];
   if(study.phase<0&&interval&&(cfg[20]!='1'||win)&&now-lastPage>=interval*1000u){page=1-page;lastPage=now;redraw=true;}
+  static uint32_t sheetAt=0;
+  static int previous=-1;
+  int key=2*page+charts;
+  if(previous!=key||redraw){previous=key;sheetAt=now;secondSheet=false;}
+  uint32_t span=interval==5?2500:5000;
+  if(now-sheetAt>=span){
+   sheetAt=now;int ids[8];
+   if(enabledSlots(cfg,page,charts,ids)>(charts?2:4)){secondSheet=!secondSheet;redraw=true;}
+  }
   skipSPI=study.phase==2&&!forceLCD;
   updateMeter();
   screenUSB=usbLive();

@@ -8,9 +8,9 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
-	"io"
+
 	"net"
-	"net/http"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,7 +109,7 @@ func usb() (string, string) {
 			if strings.HasPrefix(line, "DISCONNECT reason=") {
 				fmt.Println(line)
 			}
-			if sent && (ok || strings.Contains(line, "http=1")) {
+			if sent && (ok || strings.Contains(line, "native=1")) {
 				for _, v := range strings.Fields(line) {
 					v = strings.TrimPrefix(v, "IP=")
 					if validIP(v) {
@@ -124,22 +124,6 @@ func usb() (string, string) {
 func validIP(ip string) bool {
 	a := net.ParseIP(ip)
 	return a.To4() != nil && a.IsPrivate() && !strings.Contains(ip, ":")
-}
-func probe(ip, key string) string {
-	client := http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	r, e := http.NewRequest("GET", "http://"+ip+"/check", nil)
-	check(e)
-	r.Header.Set("X-Key", key)
-	res, e := client.Do(r)
-	if e != nil {
-		return ""
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return ""
-	}
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 32))
-	return string(b)
 }
 func install(m *mgr.Mgr, ip, key string) {
 	const name = "NexusMonitor"
@@ -219,7 +203,7 @@ func main() {
 		fmt.Println("Enter zamyka okno.")
 		in.ReadString(10)
 	}()
-	fmt.Println("NEXUS USB 5.3 / Windows 11 x64")
+	fmt.Println("NEXUS USB 6.0.0 / Windows 11 x64")
 	m, e := mgr.Connect()
 	check(e)
 	defer m.Disconnect()
@@ -261,9 +245,9 @@ func main() {
 		return
 	}
 	need(validIP(ip) && regexp.MustCompile("^[0-9a-f]{32}$").MatchString(key), "Sprawdz IP i klucz")
-	fmt.Printf("Panel http://%s/ login admin\n", ip)
+	fmt.Printf("Aplikacja NEXUS: %s TCP 49754, login admin\n", ip)
 	ready := false
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 12; i++ {
 		r := probe(ip, key)
 		if r == "NEXUS READY" || r == "WIN LIVE" {
 			ready = true
