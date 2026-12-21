@@ -45,3 +45,4 @@ func dashboard(context.Context, string) {}
 
 func quiet(*exec.Cmd)                   {}
 func probeLoop(context.Context, string) {}
+func cableLoop(context.Context, string) {}

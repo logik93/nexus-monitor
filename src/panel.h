@@ -3,7 +3,7 @@ const char panel[] PROGMEM=R"html(<!doctype html><html lang="pl"><meta charset=u
 *{box-sizing:border-box}body{margin:6vh auto;padding:0 20px;max-width:1060px;background:#0a1018;color:#edf3ff;font:15px system-ui}header,footer,label{display:flex;align-items:center;justify-content:space-between;gap:12px}main{display:grid;grid-template-columns:1.35fr 1fr;gap:20px}section{border:1px solid #293849;background:#101b28;padding:22px;border-radius:18px}h1{font-size:26px;letter-spacing:3px}h2{font-size:19px;margin:0 0 16px}small,p{color:#9eafc6}canvas{width:100%;image-rendering:pixelated;background:black;border:10px solid #05080b;border-radius:12px;margin:12px 0 22px}select,button{padding:10px 12px;border:1px solid #30445e;color:white;background:#192a3e;border-radius:8px;font:inherit;cursor:pointer}select{width:58%}button:hover{border-color:#60d7ff}label{margin:10px 0}b,#link{color:#6edfc7}#save{background:#75e5cf;color:#062620;font-weight:bold}footer{margin-top:22px}button:disabled{opacity:.5}@media(max-width:760px){main{grid-template-columns:1fr}}
 details{border-top:1px solid #30445e;margin-top:18px;padding:14px 0}summary{cursor:pointer;color:#75e5cf;font-weight:600}pre{white-space:pre-wrap;max-height:270px;overflow:auto}input{min-width:0;width:58%;border:1px solid #30445e;border-radius:8px;padding:9px;background:#0a1018;color:white}input[type=file]{width:100%;margin:12px 0}input[type=checkbox]{width:auto}a{color:#75e5cf}button{font-size:14px}#note{max-width:60%}#warn{color:#ffc86e}header{flex-wrap:wrap}
 </style>
-<header><h1>NEXUS <b> / </b> 5.3.2</h1><span id="link">Łączenie…</span></header>
+<header><h1>NEXUS <b> / </b> 5.4.0</h1><span id="link">Łączenie…</span></header>
 <main><section><header><h2>Wyświetlacz</h2><small>ST7789 · 240 × 135</small></header>
 <canvas width="240" height="135"></canvas><header><b id="active"></b><button id="charts">Wykresy</button><button id="flip">PC ↔</button></header>
 <p>Podgląd LCD · <span id="traffic">oczekiwanie na obraz</span> · <a href="/health" target="_blank">Diagnostyka</a><br> KEY21 przełącza komputer. Przytrzymaj 0,7–3 s, aby zmienić widok. Przytrzymaj co najmniej 3 s i puść, aby wznowić LCD.</p>
@@ -11,6 +11,9 @@ details{border-top:1px solid #30445e;margin-top:18px;padding:14px 0}summary{curs
 <label>Jasność<select id="light"></select></label>
 <label>Historia<select id="range"><option>30 s</option><option>2 min</option><option>10 min</option></select></label>
 <label>Przejdź do PVE po utracie Windows<input id="auto" type="checkbox"></label>
+<details id="perf"><summary>ESP32 · Wydajność</summary><pre id="perfText">Oczekiwanie na dane</pre>
+<label>LCD do restartu<select id="lcdMs"><option value="0">Jak agent</option><option value="500">500 ms</option><option value="1000">1 s</option><option value="2000">2 s</option></select></label>
+<label>Podgląd WWW<select id="webMs"><option value="0">Jak agent</option><option value="500">500 ms</option><option value="1000">1 s</option><option value="2000">2 s</option></select></label></details>
 <details id="diag"><summary>Windows · opóźnienia i błędy</summary><pre id="report"></pre></details>
 <details id="vm"><summary>Proxmox · maszyny i kontenery</summary><pre id="guests"></pre></details>
 </section>
@@ -159,10 +162,16 @@ async function tick(){
   if(!netReady){try{await network()}catch{}}
   await frame()
  }
- if(id===generation)timer=setTimeout(tick,failures?Math.min(10000,750*2**failures):period)
+ if(id===generation)timer=setTimeout(tick,failures?Math.min(10000,750*2**failures):(+$('#webMs').value||period))
 }
 document.addEventListener('visibilitychange',tick)
 window.addEventListener('online',()=>{failures=0;retryWS=0;tick()})
+async function performanceRead(){
+ if(!$('#perf').open||document.hidden||paused||pendingRequests)return
+ try{const r=await request('/perf');if(!r.ok)throw Error();if(document.activeElement!==$('#lcdMs'))$('#lcdMs').value=r.headers.get('X-LCD-Ms')||'0';$('#perfText').textContent=(await r.text()).replaceAll('-1 %','…')}catch{$('#perfText').textContent='Brak odpowiedzi ESP32'}
+}
+$('#lcdMs').onchange=async()=>{try{if(!(await post('/perf',$('#lcdMs').value)).ok)throw Error()}catch{$('#perfText').textContent='Nie zapisano interwału LCD'}}
+$('#perf').ontoggle=performanceRead;setInterval(performanceRead,2000)
 async function diagnostic(){
  if(!$('#diag').open||document.hidden||paused||pendingRequests)return
  try{let r=await request('/agent');if(!r.ok)throw Error();$('#report').textContent=await r.text()}catch{$('#report').textContent='Brak odpowiedzi ESP32'}

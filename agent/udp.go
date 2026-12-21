@@ -13,9 +13,12 @@ import (
 )
 
 type datagram struct {
-	token []byte
-	seq   uint32
-	next  time.Time
+	failedRounds int
+	conn         net.Conn
+	address      string
+	token        []byte
+	seq          uint32
+	next         time.Time
 }
 
 func mac(key string, b []byte) []byte {
@@ -23,7 +26,14 @@ func mac(key string, b []byte) []byte {
 	h.Write(b)
 	return h.Sum(nil)
 }
+func (d *datagram) close() {
+	if d.conn != nil {
+		d.conn.Close()
+		d.conn = nil
+	}
+}
 func (d *datagram) offer(s string) {
+	d.close()
 	d.token = nil
 	if len(s) != 16 {
 		return
@@ -34,12 +44,18 @@ func (d *datagram) offer(s string) {
 	}
 }
 func (d *datagram) exchange(addr, key, payload string) int {
-	conn, e := net.DialTimeout("udp4", addr, 200*time.Millisecond)
-	if e != nil {
-		return 0
+	if d.conn == nil || addr != d.address {
+		d.close()
+		conn, e := net.DialTimeout("udp4", addr, 200*time.Millisecond)
+		if e != nil {
+			return 0
+		}
+		d.conn = conn
+		d.address = addr
 	}
-	defer conn.Close()
-	conn.SetDeadline(time.Now().Add(450 * time.Millisecond))
+	conn := d.conn
+	deadline := time.Now().Add(450 * time.Millisecond)
+	conn.SetDeadline(deadline)
 	b := make([]byte, 48, 80)
 	copy(b, d.token)
 	d.seq++
@@ -56,26 +72,43 @@ func (d *datagram) exchange(addr, key, payload string) int {
 		binary.LittleEndian.PutUint32(b[12+i*4:], uint32(n))
 	}
 	b = append(b, mac(key, b)...)
-	if _, e = conn.Write(b); e != nil {
+	if _, e := conn.Write(b); e != nil {
 		return 0
 	}
 	var ack [49]byte
-	n, e := conn.Read(ack[:])
-	if e != nil || n != 48 || !bytes.Equal(b[:12], ack[:12]) || !hmac.Equal(mac(key, ack[:16]), ack[16:48]) {
-		return 0
+	for time.Now().Before(deadline) {
+		n, e := conn.Read(ack[:])
+		if e != nil {
+			d.close()
+			return 0
+		}
+		if n != 48 || !bytes.Equal(b[:12], ack[:12]) || !hmac.Equal(mac(key, ack[:16]), ack[16:48]) {
+			continue
+		}
+		rate := int(binary.LittleEndian.Uint32(ack[12:]))
+		if rate >= 500 && rate <= 2000 {
+			return rate
+		}
 	}
-	rate := int(binary.LittleEndian.Uint32(ack[12:]))
-	if rate < 500 || rate > 2000 {
-		return 0
-	}
-	return rate
+	return 0
 }
 func (d *datagram) try(c []string, body string) int {
 	if len(d.token) != 8 {
 		return 0
 	}
 	start := time.Now()
-	n := d.exchange(net.JoinHostPort(c[0], "49753"), c[1], body)
+	addr := net.JoinHostPort(c[0], "49753")
+	n := d.exchange(addr, c[1], body)
+	retried := n == 0
+	if retried {
+		mu.Lock()
+		state.UDPmiss++
+		state.Retries++
+		state.Failed++
+		mu.Unlock()
+		// Send a fresh sample with a new sequence even if the previous ACK was lost.
+		n = d.exchange(addr, c[1], payload())
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	state.UDPms = time.Since(start).Milliseconds()
@@ -84,11 +117,21 @@ func (d *datagram) try(c []string, body string) int {
 		state.Retries++
 		state.Failed++
 		state.Code = 0
+		d.close()
 		d.token = nil
-		d.next = time.Now().Add(10 * time.Second)
+		d.failedRounds++
+		d.next = time.Time{}
+		if d.failedRounds >= 2 {
+			d.next = time.Now().Add(10 * time.Second)
+		}
 		event("UDP • brak potwierdzenia, przejście na HTTP")
 	} else {
-		if state.Transport != "UDP" {
+		d.failedRounds = 0
+		d.next = time.Time{}
+		if retried {
+			state.UDPRecovered++
+			event("UDP • odpowiedź po ponowieniu")
+		} else if state.Transport != "UDP" {
 			event("UDP • potwierdzono odbiór")
 		}
 		state.Transport = "UDP"

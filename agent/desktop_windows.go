@@ -81,6 +81,7 @@ var deviceNow device
 var pendingResult = make(chan result, 8)
 
 type result struct {
+	health     string
 	generation uint64
 	op         string
 	frame      frame
@@ -88,9 +89,10 @@ type result struct {
 	err        error
 }
 
-var uploading bool
+var uploading, starting bool
+var serviceIP string
 
-func alert(s string) { call("MessageBoxW", hwnd, ptr(u(s)), ptr(u("NEXUS   /   5.3")), 0x40) }
+func alert(s string) { call("MessageBoxW", hwnd, ptr(u(s)), ptr(u("NEXUS   /   5.4.0")), 0x40) }
 func yes(s string) bool {
 	return call("MessageBoxW", hwnd, ptr(u(s)), ptr(u("NEXUS   /   Potwierdzenie")), 0x134) == 6
 }
@@ -161,7 +163,11 @@ func menu(labels []string, skip bool) int {
 	return int(n) - 1
 }
 func logout() {
+	if recording {
+		checkpoint(time.Now())
+	}
 	session++
+	perfLines = nil
 	view = 0
 	tab = 0
 	radioReady = false
@@ -169,6 +175,7 @@ func logout() {
 	focus = ""
 	hover = ""
 	busy = false
+	starting = false
 	deviceNow = device{}
 	fields[2] = ""
 	notice = ""
@@ -186,6 +193,10 @@ func networkJob(op string, body []byte) {
 		d = device{fields[0], fields[1], fields[2]}
 		deviceNow = d
 	}
+	if op == "startStudy" || op == "barsStudy" {
+		starting = true
+		notice = "Sprawdzam start testu na ESP32…"
+	}
 	if op == "ota" {
 		uploading = true
 		notice = "Aktualizacja OTA w toku. Pozostaw zasilanie ESP32 włączone."
@@ -196,6 +207,8 @@ func networkJob(op string, body []byte) {
 		r := result{generation: gen, op: op}
 		path := "/" + op
 		switch op {
+		case "startStudy", "barsStudy", "stopStudy", "results":
+			path = "/study"
 		case "readRadio", "testRadio", "confirmRadio", "undoRadio":
 			path = "/radio"
 		case "login":
@@ -204,12 +217,34 @@ func networkJob(op string, body []byte) {
 			path = "/edit"
 		}
 		b, e := d.send(path, body)
+		if op == "startStudy" || op == "barsStudy" {
+			// Queue admission and actual start are distinct. Also handle a lost POST response.
+			if e != unauthorized {
+				time.Sleep(300 * time.Millisecond)
+				check, err := d.send("/study", nil)
+				if err == nil && strings.HasPrefix(string(check), "running ") {
+					if strings.Contains(string(check), "test=bars480") {
+						r.op = "barsStudy"
+					} else {
+						r.op = "startStudy"
+					}
+					e = nil
+					b = check
+				} else if err == nil && e == nil {
+					e = fmt.Errorf("Płytka nie potwierdziła startu. Spróbuj ponownie.")
+				}
+			}
+		}
 		if e == nil {
 			if path == "/preview" {
 				r.frame, e = decode(b)
 			} else {
 				r.data = string(b)
 			}
+		}
+		if op == "results" && e == nil {
+			h, _ := d.send("/health", nil)
+			r.health = string(h)
 		}
 		r.err = e
 		pendingResult <- r
@@ -223,20 +258,37 @@ func receiveResult() {
 			return
 		}
 		busy = false
+		starting = false
 		uploading = false
+		if r.op == "results" {
+			saveReport(r)
+			drawUI()
+			return
+		}
 		if r.err != nil {
+			if r.op == "perf" {
+				perfLines = nil
+			}
 			notice = r.err.Error()
 			if r.op == "login" {
 				fields[2] = ""
 				deviceNow = device{}
 				focus = "2"
 			}
-			if view == 2 && strings.Contains(notice, "hasło") {
+			if view == 2 && r.err == unauthorized {
 				logout()
+				view = 1
+				focus = "2"
+				notice = "ESP32 wymaga logowania (HTTP 401)."
+				drawUI()
 				return
 			}
 		} else {
 			switch r.op {
+			case "startStudy", "barsStudy":
+				beginRecording(r.op == "barsStudy", r.data)
+			case "stopStudy":
+				nextRead = time.Now().Add(time.Second)
 			case "login":
 				lastFrame = r.frame
 				draft = []byte(r.frame.cfg)
@@ -246,8 +298,15 @@ func receiveResult() {
 				fields[2] = ""
 				focus = ""
 				notice = "Połączono z ESP32"
+				if recording {
+					tab = 2
+					notice = "Rejestracja trwa. Pomiary Windows są zachowane."
+				}
 				drawUI()
 				resize()
+			case "perf":
+				perfLines = strings.Split(r.data, "\n")
+				notice = "Odczytano dane ESP32."
 			case "preview":
 				lastFrame = r.frame
 				if strings.HasPrefix(notice, "Brak odpowiedzi") {
@@ -325,7 +384,7 @@ func otaFile() {
 }
 func click(id string) {
 	activity = time.Now()
-	if id == "" || uploading {
+	if id == "" || uploading || starting {
 		return
 	}
 	if view == 0 {
@@ -353,6 +412,11 @@ func click(id string) {
 	if view == 1 {
 		if !busy {
 			if id == "login" {
+				if recording && fields[0] != recordIP {
+					notice = "Test trwa na " + recordIP
+					drawUI()
+					return
+				}
 				networkJob("login", nil)
 			} else {
 				focus = id
@@ -361,8 +425,17 @@ func click(id string) {
 		drawUI()
 		return
 	}
+	if recording && id != "study" {
+		notice = "Test w toku. Aby zakończyć wcześniej, kliknij Przerwij test."
+		drawUI()
+		return
+	}
 	if strings.HasPrefix(id, "tab") {
 		tab = int(id[3] - 48)
+		if tab == 4 && !busy {
+			perfLines = nil
+			networkJob("perf", nil)
+		}
 		if tab == 3 && !busy {
 			networkJob("readRadio", nil)
 		}
@@ -376,6 +449,10 @@ func click(id string) {
 		return
 	}
 	if !busy && tab == 3 {
+		if id == "cable" {
+			choosePort()
+			return
+		}
 		if strings.HasPrefix(id, "radio") && !radioTest {
 			n := int(id[5] - 48)
 			if v := menu(radioLabels[n], false); v >= 0 {
@@ -428,14 +505,9 @@ func click(id string) {
 		draft = []byte(lastFrame.cfg)
 		notice = "Przywrócono zapisany układ."
 	case "export":
-		b, _ := json.MarshalIndent(current, "", "  ")
-		path, _ := os.UserHomeDir()
-		p := filepath.Join(path, time.Now().Format("Nexus-20060102-150405.json"))
-		if e := os.WriteFile(p, b, 0600); e == nil {
-			alert("Zapisano raport w " + p)
-		} else {
-			alert(e.Error())
-		}
+		networkJob("results", nil)
+	case "study", "barsOnly":
+		studyClick(id == "barsOnly")
 	default:
 		if busy {
 			notice = "Trwa komunikacja z ESP32. Spróbuj ponownie."
@@ -457,7 +529,7 @@ func click(id string) {
 }
 func key(k uintptr) {
 	activity = time.Now()
-	if k == 27 && !uploading {
+	if k == 27 && !uploading && !starting {
 		logout()
 		return
 	}
@@ -518,6 +590,7 @@ func tick() {
 			localStop = nil
 		}
 		current = v.Status
+		serviceIP = v.Address
 		connected = true
 		misses = 0
 		if view == 0 {
@@ -537,6 +610,7 @@ func tick() {
 			current = snapshot()
 		}
 	}
+	sampleRecording()
 	if current.Total > 0 || current.GPU >= 0 {
 		samples = append(samples, current)
 		if len(samples) > 120 {
@@ -549,11 +623,14 @@ func tick() {
 	tip, _ := syscall.UTF16FromString(fmt.Sprintf("NEXUS   %s   CPU %d%%   GPU %d%%", s, current.CPU, current.GPU))
 	copy(notify.tip[:], tip)
 	tray(1)
-	if view == 2 && !uploading && time.Since(activity) > 10*time.Minute {
+	if view == 2 && !uploading && !starting && sessionExpired(time.Now(), activity, recording, record) {
 		logout()
 	}
 	if call("IsWindowVisible", hwnd) != 0 {
-		if view == 2 && tab == 0 && !busy && tickCount%2 == 0 {
+		if view == 2 && tab == 4 && !recording && !busy && tickCount%4 == 0 {
+			networkJob("perf", nil)
+		}
+		if view == 2 && tab == 0 && !recording && !busy && tickCount%2 == 0 {
 			networkJob("preview", nil)
 		}
 		drawUI()
@@ -565,7 +642,7 @@ func hide() {
 		return
 	}
 	call("ShowWindow", hwnd, 0)
-	if view != 0 {
+	if view != 0 && !recording && !starting {
 		logout()
 	}
 }
@@ -588,7 +665,7 @@ func proc(h, m, w, l uintptr) uintptr {
 		if l == 0x205 {
 			switch menu([]string{"Pokaż dane", "Administracja", "Zakończ aplikację"}, false) {
 			case 0:
-				if !uploading {
+				if !uploading && !starting {
 					logout()
 					reveal()
 				}
@@ -598,7 +675,10 @@ func proc(h, m, w, l uintptr) uintptr {
 					click("admin")
 				}
 			case 2:
-				if !uploading {
+				if !uploading && (!recording || yes("Zakończyć aplikację przed końcem pomiaru? Pozostanie raport częściowy.")) {
+					if recording {
+						checkpoint(time.Now())
+					}
 					call("DestroyWindow", h)
 				}
 			}
@@ -636,6 +716,10 @@ func proc(h, m, w, l uintptr) uintptr {
 			return 0
 		}
 	case 16:
+		if recording || starting {
+			hide()
+			return 0
+		}
 		if view != 0 && !uploading {
 			logout()
 		} else {

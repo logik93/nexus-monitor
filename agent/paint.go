@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"strings"
+	"time"
 )
 
 //go:embed ui.atlas.gz
@@ -162,6 +163,7 @@ var connected bool
 var lastFrame frame
 var draft []byte
 var host, tab int
+var perfLines []string
 var fields = [3]string{"192.168.1.103", "admin", ""}
 var notice string
 var busy bool
@@ -271,7 +273,7 @@ func statusColor() (string, uint32, int) {
 func compact() {
 	begin(404, 422)
 	text(20, 16, "N E X U S", 2, fg)
-	text(113, 16, "/  5.3.2", 2, mint)
+	text(113, 16, "/  5.4.0", 2, mint)
 	label, c, _ := statusColor()
 	right(383, 16, "•  "+label, 2, c)
 	panel(15, 51, 374, 297, black)
@@ -283,7 +285,11 @@ func compact() {
 		chart(33, y+54, 338, 65, id)
 		targets = append(targets, hit{20, y, 362, 132, fmt.Sprint("chart", i)})
 	}
-	btn(15, 362, 374, 44, "admin", "Administracja", true)
+	prompt := "Administracja"
+	if recording {
+		prompt = "Test w toku • Zaloguj się"
+	}
+	btn(15, 362, 374, 44, "admin", prompt, true)
 }
 func login() {
 	begin(404, 422)
@@ -346,8 +352,8 @@ func admin() {
 	text(141, 22, "/  ADMINISTRACJA", 2, mint)
 	right(810, 23, fields[0], 1, muted)
 	btn(828, 13, 105, 34, "back", "Wyloguj", false)
-	for i, s := range []string{"Wyświetlacz", "Usługa i aktualizacje", "Diagnostyka", "Sieć i UDP"} {
-		btn(20+211*i, 65, 201, 36, fmt.Sprint("tab", i), s, tab == i)
+	for i, s := range []string{"Wyświetlacz", "Usługa i aktualizacje", "Diagnostyka", "Sieć i UDP", "Wydajność"} {
+		btn(20+184*i, 65, 177, 36, fmt.Sprint("tab", i), s, tab == i)
 	}
 	if tab == 0 {
 		panel(20, 116, 516, 503, card)
@@ -375,6 +381,32 @@ func admin() {
 		}
 		btn(566, 570, 134, 34, "reset", "Cofnij zmiany", false)
 		btn(710, 570, 209, 34, "save", "Zapisz układ", true)
+	} else if tab == 4 {
+		panel(20, 116, 914, 503, card)
+		text(42, 138, "Wydajność ESP32", 3, fg)
+		right(910, 142, "Próbkowanie co 2 s", 1, mint)
+		if len(perfLines) == 0 {
+			text(42, 195, "Oczekiwanie na firmware 5.4.0…", 1, muted)
+		}
+		for i, line := range perfLines {
+			if i >= 9 {
+				break
+			}
+			if i < 2 {
+				x := 42 + i*446
+				text(x, 191, strings.ReplaceAll(line, "-1 %", "…"), 2, fg)
+				var pct int
+				fmt.Sscanf(line, fmt.Sprintf("Core %d %%d", i), &pct)
+				box(x, 228, 415, 8, edge)
+				if pct > 0 && pct <= 100 {
+					box(x, 228, 415*pct/100, 8, []uint32{mint, 0xbe94fa}[i])
+				}
+			} else {
+				text(42, 262+(i-2)*35, line, 1, fg)
+			}
+		}
+		text(42, 531, fmt.Sprintf("Windows • %s     UDP %d ms     Bez ACK %d     Ping %s", current.Transport, current.UDPms, current.UDPmiss, pingText(current)), 1, mint)
+		text(42, 574, "Obciążenie rdzeni jest szacowane. Maksima dotyczą czasu od uruchomienia ESP32.", 1, muted)
 	} else if tab == 3 {
 		radioView()
 	} else if tab == 1 {
@@ -391,6 +423,13 @@ func admin() {
 	} else {
 		panel(20, 116, 914, 503, card)
 		text(40, 135, "Dziennik Windows", 3, fg)
+		if recording {
+			right(677, 139, progressLabel(int(time.Since(record.Started)/time.Second)), 1, mint)
+			btn(690, 126, 218, 36, "study", "Przerwij test", false)
+		} else {
+			btn(500, 126, 180, 36, "barsOnly", "Paski 8 min", false)
+			btn(690, 126, 218, 36, "study", "Test 7 min 30 s", true)
+		}
 		v := current
 		if v.Sent < baseline.Sent || v.Pings < baseline.Pings {
 			baseline = Status{}
@@ -398,16 +437,29 @@ func admin() {
 		text(40, 175, fmt.Sprintf("Tryb  %s     Wysłane  %d     Błędy  %d     Ponowienia  %d     Ostatni HTTP  %d ms", v.Transport, v.Sent-baseline.Sent, v.Failed-baseline.Failed, v.Retries-baseline.Retries, v.HTTPMs), 1, mint)
 		text(40, 204, fmt.Sprintf("UDP  %d OK  /  %d bez ACK     UDP  %d ms     Ping  %s     Brak ICMP  %d z %d", v.UDPok-baseline.UDPok, v.UDPmiss-baseline.UDPmiss, v.UDPms, pingText(v), v.PingFails-baseline.PingFails, v.Pings-baseline.Pings), 1, fg)
 		text(40, 232, fmt.Sprintf("CPU  %d ms     RAM  %d ms     GPU  %d ms     Maks. HTTP od startu  %d ms", v.CPUMs, v.RAMMs, v.GPUMs, v.MaxMs), 1, muted)
-		btn(686, 557, 218, 37, "clear", "Zeruj liczniki widoku", false)
+		gw := "Brama bez pomiarów"
+		if v.Gateway != "" {
+			gw = fmt.Sprintf("Brama %s  •  braki %d z %d", v.Gateway, v.GatewayFails-baseline.GatewayFails, v.GatewaySamples-baseline.GatewaySamples)
+		}
+		text(40, 260, fmt.Sprintf("%s     Oba cele  %d     Tylko ESP  %d     UDP po ponowieniu  %d", gw, v.BothLost-baseline.BothLost, v.EspOnly-baseline.EspOnly, v.UDPRecovered-baseline.UDPRecovered), 1, mint)
+		if !recording {
+			btn(686, 557, 218, 37, "clear", "Zeruj liczniki widoku", false)
+		}
 		for i, s := range current.Events {
-			if i > 10 {
+			if i > 9 {
 				break
 			}
-			text(40, 269+i*24, s, 1, fg)
+			text(40, 298+i*24, s, 1, fg)
 		}
-		btn(40, 557, 200, 37, "export", "Zapisz raport", false)
-		btn(256, 557, 202, 37, "health", "Stan ESP32", false)
-		btn(472, 557, 200, 37, "guests", "VM i kontenery", false)
+		if !recording {
+			btn(40, 557, 200, 37, "export", "Zapisz raport", false)
+			btn(256, 557, 202, 37, "health", "Stan ESP32", false)
+			btn(472, 557, 200, 37, "guests", "VM i kontenery", false)
+		} else if record.BarsOnly {
+			text(40, 565, "Paski przez 8 minut. Możesz zminimalizować okno.", 1, muted)
+		} else {
+			text(40, 565, "Etap 3 celowo zatrzymuje obraz LCD na 90 s. Dane są nadal odbierane.", 1, muted)
+		}
 	}
 	text(22, 638, notice, 1, mint)
 }
@@ -437,9 +489,11 @@ var radioLabels = [][]string{{"Domyślny", "b/g/n • 20 MHz", "b/g • 20 MHz"}
 func radioView() {
 	panel(20, 116, 914, 503, card)
 	text(42, 138, "Sieć  /  ESP32", 3, fg)
+	btn(481, 131, 232, 34, "cable", "USB • wybierz port COM", false)
+	text(42, 417, fmt.Sprintf("USB  %s  %s     Potwierdzone pomiary  %d", current.USBPort, current.USBStatus, current.USBok), 1, mint)
 	btn(727, 131, 185, 34, "readRadio", "Odczytaj z ESP32", false)
 	if !radioReady {
-		text(42, 206, "Wymagany firmware 5.3.2. Po aktualizacji kliknij Odczytaj z ESP32.", 1, muted)
+		text(42, 206, "Kliknij Odczytaj z ESP32, aby sprawdzić ustawienia sieci.", 1, muted)
 		return
 	}
 	for i, v := range []string{"Tryb Wi-Fi", "Limit mocy TX", "Telemetria Windows"} {
@@ -453,8 +507,8 @@ func radioView() {
 		}
 		text(42, 291+i*33, s, 1, mint)
 	}
-	text(42, 447, "Test trwa 120 sekund od restartu. Bez potwierdzenia ESP32 przywróci poprzedni profil.", 1, fg)
-	text(42, 477, "Po restarcie kliknij Odczytaj z ESP32. Zmieniaj jeden parametr na próbę.", 1, muted)
+	text(42, 447, "Wybór portu USB działa od razu. Przycisk poniżej dotyczy tylko zmian sieci.", 1, fg)
+	text(42, 477, "Zmiany sieci potwierdź w ciągu 120 s od restartu. Najpierw kliknij Odczytaj z ESP32.", 1, muted)
 	if radioTest {
 		btn(42, 538, 241, 42, "confirmRadio", "Potwierdź ustawienia", true)
 		btn(305, 538, 220, 42, "undoRadio", "Cofnij test", false)

@@ -16,6 +16,21 @@ func validIP(ip string) bool {
 	return a.To4() != nil && a.IsPrivate() && !strings.Contains(ip, ":")
 }
 
+var unauthorized = fmt.Errorf("Nieprawidłowy login lub hasło (HTTP 401).")
+
+func responseError(code int) error {
+	switch code {
+	case 200:
+		return nil
+	case 401:
+		return unauthorized
+	case 403:
+		return fmt.Errorf("ESP32 odmówiło wykonania polecenia (HTTP 403).")
+	default:
+		return fmt.Errorf("ESP32 odrzuciło operację (HTTP %d).", code)
+	}
+}
+
 type device struct{ ip, user, password string }
 
 func (d device) send(path string, body []byte) ([]byte, error) {
@@ -44,11 +59,8 @@ func (d device) send(path string, body []byte) ([]byte, error) {
 		return nil, fmt.Errorf("Brak odpowiedzi ESP32. Sprawdź adres i sieć.")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == 401 || resp.StatusCode == 403 {
-		return nil, fmt.Errorf("Nieprawidłowy login lub hasło.")
-	}
-	if resp.StatusCode != 200 {
-		return nil, fmt.Errorf("ESP32 odrzuciło operację (HTTP %d).", resp.StatusCode)
+	if err := responseError(resp.StatusCode); err != nil {
+		return nil, err
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 65536))
 }

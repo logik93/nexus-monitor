@@ -31,8 +31,8 @@ void textAt(int x,int y,const String& s,uint16_t color,int height,bool right,int
  }
 }
 int sourceFor(int h,int m){return h&&m>=3&&m<=7?2:h;}
-int metric(int id,int m){return live(id)?dataSet[id][m<8?m:m==8?9:11]:-1;}
-int maxMetric(int m,int id){return m>=8?dataSet[id][m==8?10:12]:ceiling(m,id);}
+int metric(int id,int m){return screenLive(id)?screen[id].value[m<8?m:m==8?9:11]:-1;}
+int maxMetric(int m,int id){return m>=8?screen[id].value[m==8?10:12]:ceiling(m,id);}
 uint32_t sampled[3]={};
 int window(){return cfg[18]-48;}
 int periods[]={270,1072,5358};

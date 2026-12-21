@@ -25,14 +25,14 @@ jobs:
           pip install platformio==6.1.18 Pillow==11.3.0 esptool==4.8.1
           g++ -std=c++17 tests/codec.cpp -o /tmp/test-codec && /tmp/test-codec
           bash build.sh
-          (cd out && sha256sum -c SHA256SUMS.txt && test -s Nexus-5.3.2.exe && test -s Nexus-5.3.2-Public-OTA-0x10000.bin)
-          (cd out && zip -qr ../Nexus-5.3.2-Public.zip .)
+          (cd out/Public && sha256sum -c SHA256SUMS.txt && test -s Nexus-5.4.0.exe && test -s Nexus-5.4.0-Public-OTA-0x10000.bin)
+          (cd out/Public && zip -qr ../../Nexus-5.4.0-Public.zip .)
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-monitor
-          path: Nexus-5.3.2-Public.zip
+          path: Nexus-5.4.0-Public.zip
   release:
-    if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release v5.3.2')
+    if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release v5.4.0')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -44,5 +44,5 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v5.3.2 Nexus-5.3.2-Public.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nexus Monitor 5.3.2" --notes "Windows x64 i ESP32 IdeaSpark 135 × 240. Telemetria UDP z potwierdzeniami i powrotem do HTTP, niezależny ping i profile Wi-Fi z automatycznym cofnięciem po 120 s. Zaktualizuj firmware OTA i agenta Windows zgodnie z START.md. Wydanie publiczne używa DejaVu. Wciąż mogą wystąpić przerwy transmisji bez rozłączenia Wi-Fi. Używaj wyłącznie w zaufanej sieci lokalnej. EXE bez podpisu cyfrowego." --latest
-          gh release view v5.3.2 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets,url --jq '. | select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.name == "Nexus-5.3.2-Public.zip" and .size > 0) | .url' | grep -F 'Nexus-5.3.2-Public.zip'
+          gh release create v5.4.0 Nexus-5.4.0-Public.zip --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nexus Monitor 5.4.0" --notes "Windows x64 i ESP32 IdeaSpark 135 × 240. Osobne kolejki pomiarów, wydajność obu rdzeni i opcjonalne USB. Zaktualizuj firmware OTA i agenta Windows zgodnie z START.md. Wydanie publiczne używa DejaVu. Wciąż mogą wystąpić przerwy transmisji bez rozłączenia Wi-Fi. Używaj wyłącznie w zaufanej sieci lokalnej. EXE bez podpisu cyfrowego." --latest
+          gh release view v5.4.0 --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease,assets,url --jq '. | select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.name == "Nexus-5.4.0-Public.zip" and .size > 0) | .url' | grep -F 'Nexus-5.4.0-Public.zip'

@@ -1,18 +1,26 @@
-# NEXUS 5.3.2 dla Windows • firmware 5.3.2
+# NEXUS 5.4.0 dla Windows • firmware 5.4.0
 
-NEXUS Monitor 5.3.2 • Windows 11 x64
+## Zmiany w 5.4.0
 
-1. Zamknij poprzednią ikonę NEXUS prawym przyciskiem. Pozostaw usługę Windows. Rozpakuj ZIP. Uruchom Nexus-5.3.2.exe jako zwykły użytkownik. Aplikacja zawiera własny interfejs Win32 i agenta. Do działania nie potrzebuje przeglądarki, WebView, PowerShell ani instalacji środowiska uruchomieniowego.
+- W Administracji otwórz **Wydajność**. Próbki co 2 s szacują udział czasu poza zadaniem bezczynności każdego rdzenia. Krótkie zadania i przerwania mogą zniekształcać wynik. Maksima od rozruchu obejmują rysowanie, SPI i oczekiwanie na blokadę danych.
+- W WWW rozwiń **ESP32 · Wydajność**. LCD można spowolnić do 1 lub 2 s bez zmiany wysyłki agenta. Wybór LCD działa do restartu, a podglądu do przeładowania strony.
+- **Diagnostyka** pozwala uruchomić test pasków 8 min lub porównanie 7 min 30 s. W porównaniu od 3:00 do 4:30 LCD celowo stoi. Podczas testu możesz minimalizować okno. Pozostaw aplikację uruchomioną i zalogowaną. Kopia częściowa trafia co 30 s do %USERPROFILE%. Po zakończeniu zostaje Nexus-test-*.json. Wylogowanie zachowuje pomiary Windows, ale do odczytu ESP32 potrzebne jest ponowne logowanie.
+- Opcjonalnie po aktualizacji obu składników otwórz **Sieć i UDP → USB • wybierz port COM**. Wybierz port CH340 płytki z kablem danych. Zamknij monitor szeregowy. Otwarcie portu może zresetować ESP32. Po 3 s bez potwierdzeń USB agent próbuje wrócić do sieci. Przed flashowaniem przez kabel wyłącz USB w tym samym menu.
+- Przy badaniu strat Wi-Fi zostaw USB wyłączone w panelu. Porównuj przyrosty liczników z tego samego okresu. Przed aktualizacją zachowaj poprzedni obraz OTA i EXE. Obraz FULL jest przeznaczony do instalacji od zera i może skasować ustawienia.
 
-2. Małe okno pokazuje CPU i RAM. Kliknij wykres, aby wybrać inną wartość. Wybór jest zapisywany w profilu użytkownika. Linia pokazuje ostatnie 60 sekund od startu aplikacji. LOKALNIE oznacza odczyty z laptopa bez potwierdzenia połączenia przez usługę 5.3. GPU wymaga nvidia-smi, temperatura CPU opcjonalnego LibreHardwareMonitor na 127.0.0.1:8085.
+## Windows 11 x64
+
+1. Zamknij poprzednią ikonę NEXUS prawym przyciskiem. Pozostaw usługę Windows. Rozpakuj ZIP. Uruchom Nexus-5.4.0.exe jako zwykły użytkownik. Aplikacja zawiera własny interfejs Win32 i agenta. Do działania nie potrzebuje przeglądarki, WebView, PowerShell ani instalacji środowiska uruchomieniowego.
+
+2. Małe okno pokazuje CPU i RAM. Kliknij wykres, aby wybrać inną wartość. Wybór jest zapisywany w profilu użytkownika. Linia pokazuje ostatnie 60 sekund od startu aplikacji. LOKALNIE oznacza odczyty z laptopa bez potwierdzenia połączenia przez usługę Windows. GPU wymaga nvidia-smi, temperatura CPU opcjonalnego LibreHardwareMonitor na 127.0.0.1:8085.
 
 3. Kliknij Administracja. Sprawdź IP swojej płytki, podaj login admin i hasło do panelu ESP32. Możesz wkleić hasło skrótem Ctrl+V. Klucz agenta jest osobnym sekretem. Logowanie wymaga działającego ESP32 z firmware od 5.1. Używaj zaufanej sieci lokalnej. Połączenie HTTP z ESP32 nie jest szyfrowane. Aplikacja nie zapisuje hasła na dysku.
 
-4. Jeśli ESP32 ma starsze firmware 5.1–5.3.1, wybierz Usługa i aktualizacje → Wgraj firmware OTA i wskaż Nexus-5.3.2-Public-OTA-0x10000.bin. Poczekaj na restart i zaloguj się ponownie. Wybierz Usługa i aktualizacje → Aktualizuj agenta i potwierdź UAC. Dotychczasowa usługa NexusMonitor z Program Files zachowa konfigurację. EXE zostanie skopiowany do katalogu usługi i jako aplikacja uruchamiana po zalogowaniu. Kopia poprzedniego pliku usługi pozwala wrócić przez Przywróć wersję. Jeśli usługa jeszcze nie istnieje, wybierz Pierwsza instalacja i podaj IP oraz 32-znakowy klucz agenta. W systemowym oknie konfiguracji pole nazwy użytkownika służy do wpisania IP, a hasło to klucz agenta. Autostart ikony obejmuje wszystkich użytkowników komputera. Po aktualizacji odczekaj kilka sekund.
+4. Jeśli ESP32 ma starsze firmware 5.1–5.3.5, wybierz Usługa i aktualizacje → Wgraj firmware OTA i wskaż Nexus-5.4.0-Public-OTA-0x10000.bin. Poczekaj na restart i zaloguj się ponownie. Wybierz Usługa i aktualizacje → Aktualizuj agenta i potwierdź UAC. Dotychczasowa usługa NexusMonitor z Program Files zachowa konfigurację. EXE zostanie skopiowany do katalogu usługi i jako aplikacja uruchamiana po zalogowaniu. Kopia poprzedniego pliku usługi pozwala wrócić przez Przywróć wersję. Jeśli usługa jeszcze nie istnieje, wybierz Pierwsza instalacja i podaj IP oraz 32-znakowy klucz agenta. W systemowym oknie konfiguracji pole nazwy użytkownika służy do wpisania IP, a hasło to klucz agenta. Autostart ikony obejmuje wszystkich użytkowników komputera. Po aktualizacji odczekaj kilka sekund.
 
 5. Wyświetlacz pozwala zmieniać profil, wiersze, wykresy, jasność, kolor, odstęp odświeżania i rozmiar tekstu. Kliknij Zapisz układ. PC ↔ przełącza fizyczny ekran. Diagnostyka pozwala zapisać lokalny raport JSON i sprawdzić ESP32. Nie trzeba aktualizować Proxmoxa.
 
-6. Wyloguj, Esc lub zamknięcie dużego panelu przywraca małe okno. Minimalizacja ukrywa aplikację w zasobniku i kończy sesję administracyjną. Sesja wygasa po 10 minutach bezczynności. Zamknięcie małego okna ukrywa je w zasobniku. Kliknij ikonę N, aby je przywrócić. Prawy przycisk → Zakończ aplikację zamyka interfejs, a usługa nadal może wysyłać pomiary. Po zalogowaniu do Windows ikona startuje w tle.
+6. Wyloguj, Esc lub zamknięcie dużego panelu przywraca małe okno. Poza testem minimalizacja ukrywa aplikację w zasobniku i kończy sesję administracyjną. Sesja wygasa po 10 minutach bezczynności. Zamknięcie małego okna ukrywa je w zasobniku. Kliknij ikonę N, aby je przywrócić. Prawy przycisk → Zakończ aplikację zamyka interfejs, a usługa nadal może wysyłać pomiary. Po zalogowaniu do Windows ikona startuje w tle.
 
 Aktualizacja z kolejnego wydania wymaga zamknięcia dotychczasowej ikony, uruchomienia nowego EXE i wybrania Aktualizuj agenta. Program nie pobiera ani nie uruchamia aktualizacji samodzielnie.
 
@@ -20,7 +28,7 @@ Pliki EXE bez podpisu cyfrowego. Sprawdzono kompilację x64 i testy programowe. 
 
 ## Sieć i UDP
 
-Windows i ESP32 5.3.2 negocjują sesję przez HTTP. Agent wysyła numerowane pomiary UDP na port 49753. Jeśli przez 450 ms nie odbierze prawidłowego potwierdzenia, przechodzi na HTTP i po 10 sekundach ponawia negocjację. Proxmox i VM pozostają przy HTTP. Używaj tylko zaufanej sieci lokalnej. Nie przekierowuj portów do Internetu.
+Windows i ESP32 5.4.0 negocjują sesję przez HTTP. Agent wysyła numerowane pomiary UDP na port 49753. Po 450 ms bez potwierdzenia ponawia UDP. Po drugiej nieudanej próbie wraca do HTTP i prosi o nową sesję UDP. Przy kolejnych niepowodzeniach odczekuje 10 s przed ponowną negocjacją. Proxmox i VM pozostają przy HTTP. Używaj tylko zaufanej sieci lokalnej. Nie przekierowuj portów do Internetu.
 
 W Administracji wybierz Sieć i UDP → Odczytaj z ESP32. Zmień jeden parametr i wybierz Testuj i uruchom ponownie. Po restarcie odczytaj ustawienia i potwierdź w ciągu 120 sekund. Bez potwierdzenia urządzenie przywróci poprzedni profil. Dotyczy to ustawień radiowych i transportu, nie cofania firmware.
 
@@ -44,7 +52,7 @@ Przy zacięciu zapisz /health przed restartem, a następnie ponownie po powrocie
 1. Nie usuwaj działających usług. Zanotuj adres ESP32 i zapisz układ. Rozpakuj ZIP. Sony oznacza wersję osobistą, Public używa DejaVu Sans Bold.
 2. Pierwszą aktualizację wykonaj przez USB, ponieważ 4.2 nie ma odbiornika OTA. Zamknij monitor portu COM. W Chrome lub Edge otwórz [ESP Tool](https://espressif.github.io/esptool-js/). Wybierz 115200, Connect i port CH340.
 3. Wybierz dokładnie jeden plik **OTA-0x10000.bin** z odpowiednim prefiksem. Wpisz **0x10000**, wyłącz **Erase all**, pozostałe parametry Keep. Kliknij Program. Po sukcesie rozłącz port i krótko naciśnij EN bez trzymania KEY21. Układ 4.2 zostanie zaimportowany. Adres 0x10000 dotyczy aktualizacji z poprzedniego obrazu 4.2 uruchamianego z pierwszej partycji.
-4. Odśwież panel przez Ctrl+F5. Pod adresem /health powinno być NEXUS OK v5.3.2. Agent 4.2 nadal wysyła podstawowe statystyki. Aktualizuj usługi dla nowych czujników.
+4. Odśwież panel przez Ctrl+F5. Pod adresem /health powinno być NEXUS OK v5.4.0. Agent 4.2 nadal wysyła podstawowe statystyki. Aktualizuj usługi dla nowych czujników.
 5. Na laptopie uruchom wypakowany Nexus-USB.exe jako administrator. Zamknij services.msc. Wybierz **3** i Enter przy pytaniu o IP. Instalator odczytuje klucz dotychczasowej usługi win, weryfikuje odpowiedź płytki i ponownie instaluje usługę NexusMonitor z autostartem. Instalator i agenci są niepodpisani. Sprawdź SHA256SUMS.txt przed instalacją. Oczekuj RUNNING i WIN LIVE.
 
 ## Pierwsze uruchomienie lub odzyskiwanie

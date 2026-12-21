@@ -32,7 +32,7 @@ func TestFallbackHTTP(t *testing.T) {
 			w.Header().Set("X-UDP", "0123456789abcdef")
 		} else {
 			select {
-			case received <- r.Header.Get("X-UDP") == "":
+			case received <- r.Header.Get("X-UDP") == "1":
 			default:
 			}
 		}
@@ -52,7 +52,7 @@ func TestFallbackHTTP(t *testing.T) {
 	select {
 	case ok := <-received:
 		if !ok {
-			t.Error("cooldown missing")
+			t.Error("no immediate renegotiation")
 		}
 	case <-time.After(4 * time.Second):
 		t.Error("fallback missing")
@@ -61,7 +61,7 @@ func TestFallbackHTTP(t *testing.T) {
 	close(stop)
 	<-done
 	v := snapshot()
-	if v.UDPmiss != 1 || v.Transport != "HTTP" || v.Sent != 2 {
+	if v.UDPmiss != 2 || v.Transport != "HTTP" || v.Sent != 2 {
 		t.Fatal(v)
 	}
 }

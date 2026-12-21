@@ -1,9 +1,14 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp32/rom/crc.h>
+#include "strips.h"
 #include <memory>
 #include <Preferences.h>
 #include <TFT_eSPI.h>
 TFT_eSPI tft;
+#ifdef NEXUS_DMA
+bool dmaReady=false;
+#endif
 #include "config.h"
 #include "glyphs.h"
 #include "panel.h"
@@ -12,8 +17,11 @@ Preferences prefs;
 uint16_t *fb;
 int dataSet[3][13];
 uint32_t seen[3]={};
+#include "mailbox.h"
+#include "perf.h"
 int page=0;
 String cfg;
+uint32_t lcdPeriod=0;
 int rate(){return 500+250*(cfg[11]-48);}
 String gb(int n){
  int x=(n*10+512)/1024;
@@ -54,6 +62,9 @@ void initLCD(){
  pinMode(4,INPUT_PULLUP);delay(150);
 
  tft.init();
+#ifdef NEXUS_DMA
+ if(!dmaReady)dmaReady=tft.initDMA();
+#endif
  tft.setRotation(3);
  tft.setSwapBytes(false); // LCD buffer is already in big-endian RGB565
  ledcAttachPin(TFT_BL,5);ledcWrite(5,(cfg[19]-47)*255/10);
@@ -69,10 +80,17 @@ void label(int x,int y,String s,uint16_t c,bool right=false){
  x+=g[0];}
 }
 bool live(int i){return seen[i]&&millis()-seen[i]<12000;}
+uint32_t usbSeen=0,usbCount=0;
+bool usbWorker=false;
+bool usbLive(){return usbSeen&&millis()-usbSeen<3000;}
 bool charts=false;
+uint32_t renderMs[2]={},gapMs[2]={},drawCount[2]={},rowTotal[2]={},spiMax=0,initMax=0;
+volatile uint32_t pollMax=0;
+bool udpWorker=false,networkWorker=false;
+void recordGap(uint32_t gap){winMaxGap=max(winMaxGap,gap);gapMs[charts]=max(gapMs[charts],gap);}
 uint8_t history[3][2][10][113];
 int cursor[3]={};
-int ceiling(int m,int id){return m==1?dataSet[id][8]:(m==5||m==6)?dataSet[id][6]:m==7?200:100;}
+int ceiling(int m,int id){return m==1?screen[id].value[8]:(m==5||m==6)?screen[id].value[6]:m==7?200:100;}
 #include "views.h"
 void plot(int y,int m,uint16_t color){
  int prev=-1;
@@ -107,11 +125,14 @@ void displayFrame(){
 }
 void draw(){
  uint32_t beginDraw=millis();
- box(0,0,240,135,0x0842);
+ static int prior=-1;
+ int layer=page+2*charts;
+ if(prior!=layer){box(0,0,240,135,0x0842);label(7,4,page?"PROXMOX":"WIN 11",colors[cfg[page*5+4]-48]);prior=layer;}
+ else {box(115,0,125,22,0x0842);box(0,22,240,113,0x0842);}
  int base=page*5;uint16_t accent=colors[cfg[base+4]-48];
- label(7,4,page?"PROXMOX":"WIN 11",accent);
- bool late=live(page)&&millis()-seen[page]>=4000;
- label(233,4,WiFi.status()!=WL_CONNECTED?"NO WIFI":!live(page)?"OFFLINE":late?"DELAY":page&&!live(2)?"VM OFF":"LIVE",late?0xfd20:live(page)?0xffff:0xf986,true);
+ static int hue=-1;if(hue!=accent){label(7,4,page?"PROXMOX":"WIN 11",accent);hue=accent;}
+ bool late=screenLive(page)&&millis()-screen[page].at>=4000;
+ label(233,4,page==0&&screenUSB?"USB":WiFi.status()!=WL_CONNECTED?"NO WIFI":!screenLive(page)?"OFFLINE":late?"DELAY":page&&!screenLive(2)?"VM OFF":"LIVE",late?0xfd20:screenLive(page)?0xffff:0xf986,true);
  int count=0,index=0;
  for(int i=0;i<(charts?2:4);i++)if(cfg[charts?12+page*2+i:base+i]!=':')count++;
  int sizes[]={12,16,22};
@@ -121,7 +142,7 @@ void draw(){
  int gap=112/count, y=22+index++*gap,sz=sizes[cfg[16+page]-48];
  int height=min(sz,charts?gap-33:gap-6);
  String value=v<0?String("--"):String(v)+units[m];
- if(m==1&&v>=0){int t=dataSet[id][8];value=gb(v)+" GB z "+String((t+512)/1024)+" GB";}
+ if(m==1&&v>=0){int t=screen[id].value[8];value=gb(v)+" GB z "+String((t+512)/1024)+" GB";}
  if(m>=8&&v>=0)value=String(v)+" / "+String(maxMetric(m,id));
  int labelWidth=min(106,sizeOfText(labels[m],height));
  int ty=y+(charts?0:(gap-height-5)/2);
@@ -132,14 +153,37 @@ void draw(){
  box(7,y+gap-5,226,3,0x2125);
  if(v>=0&&maxV>0)box(7,y+gap-5,min(226,226*v/maxV),3,(m==2||m==4)&&v>=80?0xf986:accent);
  }
- displayFrame();drawMax=max(drawMax,uint32_t(millis()-beginDraw));
+ serialFrame++;
+ memcpy(pictureHeader,cfg.c_str(),21);pictureHeader[21]='0'+page;pictureHeader[22]='0'+charts;
+ uint32_t elapsed=millis()-beginDraw;
+ Lock lock;
+ drawMax=max(drawMax,elapsed);renderMs[charts]=max(renderMs[charts],elapsed);
 }
 #include "admin.h"
-void flip(){page=1-page;lastPage=millis();draw();}
+#include "study.h"
+void flushLCD(bool reset){
+ static uint32_t hashes[135]={},lastFull=0;
+ bool force=reset||!lastFull||millis()-lastFull>=30000;
+ if(force)lastFull=millis();
+ uint32_t start=millis();
+ int rows=flushRows(fb,hashes,force,
+   [](const uint8_t* p,uint32_t n){return crc32_le(0,p,n);},
+   [](int y,int n,uint16_t* p){
+#ifdef NEXUS_DMA
+   if(dmaReady){
+    tft.startWrite();tft.pushImageDMA(0,y,240,n,p);tft.dmaWait();tft.endWrite();return;
+   }
+#endif
+   tft.pushImage(0,y,240,n,p);});
+ Lock lock;
+ if(study.phase>=0&&study.phase!=2)study.stats[study.phase].spi=max(study.stats[study.phase].spi,uint32_t(millis()-start));
+ spiMax=max(spiMax,uint32_t(millis()-start));rowTotal[charts]+=rows;drawCount[charts]++;
+}
 #include "routes.h"
+#include "usb.h"
 void setup(){
  Serial.begin(115200);delay(250);
- Serial.printf("NEXUS IDEASPARK 5.3.2 reset=%d\n",int(esp_reset_reason()));
+ Serial.printf("NEXUS IDEASPARK 5.4.0 reset=%d\n",int(esp_reset_reason()));
  pinMode(21,INPUT_PULLUP);fb=(uint16_t*)malloc(64800);if(!fb)abort();
  prefs.begin("nexus",false);cfg=prefs.isKey("layout")?prefs.getString("layout"):"0134001341020303";
  if(cfg.length()==16)cfg+="11190";
@@ -184,27 +228,41 @@ void setup(){
  WiFi.onEvent(linkEvent,ARDUINO_EVENT_WIFI_STA_GOT_IP);
  Serial.println("WiFi connecting");WiFi.persistent(false);WiFi.mode(WIFI_STA);WiFi.setSleep(false);networkBoot();setupRadio();WiFi.setAutoReconnect(true);WiFi.begin(WIFI_NAME.c_str(),WIFI_PASS.c_str());
  guard=xSemaphoreCreateMutex();actions=xQueueCreate(5,sizeof(Action));
- if(!guard||!actions)abort();
+ picture=xSemaphoreCreateMutex();
+ if(!guard||!actions||!picture)abort();
+ for(auto &q:inbox){q=xQueueCreate(1,sizeof(Reading));if(!q)abort();}
+ initMeter();
+ {PictureLock frame;draw();}
  authValue="Basic "+base64::encode("admin:"+ADMIN_PASS);
  authValue.replace("\n","");authValue.replace("\r","");
  char key[33];snprintf(key,sizeof key,"%08x%08x%08x%08x",esp_random(),esp_random(),esp_random(),esp_random());
  sessionKey=key;if(sessionKey.length()!=32)abort();
+ if(udpFd>=0){
+  udpWorker=xTaskCreatePinnedToCore([](void*){
+   uint32_t last=millis();
+   for(;;){
+    uint32_t now=millis();if(now-last>pollMax)pollMax=now-last;last=now;
+    udpPoll();vTaskDelay(3);
+   }
+  },"udpRx",6144,nullptr,3,nullptr,0)==pdPASS;
+ }
+ usbWorker=xTaskCreatePinnedToCore([](void*){
+  for(;;){cable::poll();vTaskDelay(5);}
+ },"usbRx",5120,nullptr,2,nullptr,1)==pdPASS;
+ networkWorker=xTaskCreatePinnedToCore([](void*){
+  for(;;){serviceNetwork();vTaskDelay(pdMS_TO_TICKS(50));}
+ },"netWatch",4096,nullptr,2,nullptr,0)==pdPASS;
  monitorKeys();Serial.println("Routes ready");
 }
 void loop(){
- serviceNetwork();
- static uint32_t udpAt=0;if(millis()-udpAt>=5){udpAt=millis();udpPoll();}
+ if(!usbWorker)cable::poll();
+ if(!networkWorker)serviceNetwork();
+ static uint32_t udpAt=0;if(!udpWorker&&millis()-udpAt>=5){udpAt=millis();udpPoll();}
  if(radioTrial&&millis()-radioSince>=120000)ESP.restart();
  delay(1);
- Lock lock;
  Action action;
- if(xQueueReceive(actions,&action,0)==pdTRUE){
-  String v=action.value;
-  if(v=="flip")flip();
-  else if(v=="charts"){charts=!charts;draw();}
-  else if(v=="lcd"){initLCD();lcd=true;bl=HIGH;draw();}
-  else {cfg=v;brightness();lastPage=millis();draw();}
- }
+ bool hasAction=xQueueReceive(actions,&action,0)==pdTRUE;
+ bool reset=hasAction&&!strcmp(action.value,"lcd");
  static uint32_t last;
  bool act=false;uint32_t duration=0;
  portENTER_CRITICAL(&keyLock);
@@ -214,15 +272,11 @@ void loop(){
   act=true;
  }
  portEXIT_CRITICAL(&keyLock);
- if(act){
-   if(duration>=6){
-    keyCount++;
-    if(duration<700)page=1-page;
-    else if(duration<3000)charts=!charts;
-   }
-   initLCD();lcd=true;bl=HIGH;draw();
-   lastPage=last=millis();
-   Serial.printf("KEY ms=%lu low21=%lu low4=%lu page=%d\n",(unsigned long)duration,(unsigned long)edges21,(unsigned long)edges4,page);
+ // The LCD needs a hardware reset on these boards after KEY21. Neither
+ // the display driver delays nor the SPI writes may own the telemetry lock.
+ if(act||reset){
+  uint32_t t=millis();initLCD();
+  Lock lock;initMax=max(initMax,uint32_t(millis()-t));lcd=true;bl=HIGH;
  }
  uint32_t now=millis();
  static uint32_t report=0;
@@ -231,12 +285,45 @@ void loop(){
  Serial.printf("up=%lu wifi=%d IP=%s http=%d lcd=%d BL=%d heap=%u\n",now/1000,int(WiFi.status()),WiFi.localIP().toString().c_str(),WiFi.status()==WL_CONNECTED,lcd,bl,ESP.getFreeHeap());
  }
  if(trial&&millis()-trialStart>120000)ESP.restart();
- static bool wasLive=false;
- bool win=live(0);
- if(cfg[20]=='1'&&!win&&(wasLive||(!seen[0]&&page==0&&millis()>15000&&lastPage==0))){page=1;lastPage=millis();draw();}
- wasLive=win;
- int seconds[]={0,5,10,30};int interval=seconds[cfg[10]-48];
- if(interval&&(cfg[20]!='1'||win)&&millis()-lastPage>=interval*1000u)flip();
+ bool redraw=act||hasAction,skipSPI=false,forceLCD=false;
+ {
+  Lock lock;
+  now=millis();
+  if(act&&study.phase>=0)study.finish(now,true);
+  if(study.advance(now)){redraw=true;forceLCD=true;}
+  if(hasAction){
+   String v=action.value;
+   if(v=="studyStart"||v=="studyBars"){if(study.phase<0)study.begin(now,v=="studyBars");}
+   else if(v=="studyStop"){study.finish(now,true);forceLCD=true;}
+   else if(v=="flip"){page=1-page;lastPage=now;}
+   else if(v=="charts")charts=!charts;
+   else if(v!="lcd"){cfg=v;brightness();lastPage=now;}
+  }
+  if(act){
+   if(duration>=6){
+    keyCount++;if(duration<700)page=1-page;else if(duration<3000)charts=!charts;
+   }
+   lastPage=now;
+  }
+  static bool wasLive=false;
+  bool win=live(0);
+  if(study.phase<0&&cfg[20]=='1'&&!win&&(wasLive||(!seen[0]&&page==0&&now>15000&&lastPage==0))){page=1;lastPage=now;redraw=true;}
+  wasLive=win;
+  int seconds[]={0,5,10,30};int interval=seconds[cfg[10]-48];
+  if(study.phase<0&&interval&&(cfg[20]!='1'||win)&&now-lastPage>=interval*1000u){page=1-page;lastPage=now;redraw=true;}
+  skipSPI=study.phase==2&&!forceLCD;
+  updateMeter();
+  screenUSB=usbLive();
+  if(redraw||now-last>=(lcdPeriod?lcdPeriod:rate())){last=now;redraw=true;}
+ }
+ for(int id=0;id<3;id++)xQueueReceive(inbox[id],&screen[id],0);
  sample();
- if(millis()-last>=rate()){last=millis();draw();}
+ if(redraw){
+  uint32_t t=millis();
+  {PictureLock frame;draw();}
+  {Lock lock;
+   if(study.phase>=0){auto &p=study.stats[study.phase];p.draw=max(p.draw,uint32_t(millis()-t));p.renders++;}
+  }
+ }
+ if(redraw&&lcd&&!skipSPI)flushLCD(act||reset||forceLCD);
 }

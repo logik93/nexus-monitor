@@ -73,8 +73,22 @@ func TestWindowsLayout(t *testing.T) {
 	b, _ := os.ReadFile("../../2.rle")
 	lastFrame, _ = decode(append([]byte("0134001341020303111900100000001R"), b...))
 	draft = []byte("013400134102030311190")
-	for tab = 0; tab < 3; tab++ {
+	for tab = 0; tab < 5; tab++ {
+		if tab == 4 {
+			perfLines = []string{"Core 0   34 %   (szacunek)", "Core 1   16 %   (szacunek)", "RAM wolny   134512 B    minimum   94512 B", "Największy blok   52312 B", "Rysowanie maks.   6 ms", "SPI maks.   19 ms", "Mutex danych maks.   107 us", "Przerwa obsługi UDP maks.   12 ms", "Wi-Fi   -47 dBm"}
+		}
+		if tab == 3 {
+			if !setRadio("101 0\nRSSI  -47 dBm    CH  6\nPHY  b/g/n     BW  20 MHz    PS  OFF\nUDP  100    Sesja  USB") {
+				t.Fatal("radio")
+			}
+			current.USBPort = "COM5"
+			current.USBStatus = "połączono"
+			current.USBok = 500
+		}
 		admin()
 		save(fmt.Sprint("Admin", tab))
+		if tab == 3 && at(501, 148) != "cable" {
+			t.Fatal("missing port selector")
+		}
 	}
 }

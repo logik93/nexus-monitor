@@ -29,8 +29,9 @@ void linkEvent(WiFiEvent_t ev,WiFiEventInfo_t info){
  }
 }
 SemaphoreHandle_t guard;
+uint32_t waitPeak=0;
 struct Lock{
- Lock(){xSemaphoreTake(guard,portMAX_DELAY);}
+ Lock(){uint32_t t=micros();xSemaphoreTake(guard,portMAX_DELAY);waitPeak=max(waitPeak,uint32_t(micros()-t));}
  ~Lock(){xSemaphoreGive(guard);}
 };
 struct Action{char value[22];};

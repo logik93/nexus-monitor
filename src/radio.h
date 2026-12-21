@@ -38,7 +38,7 @@ esp_err_t radioRoute(httpd_req_t *r){
   msg+="    BW  ";msg+=band?(bw==WIFI_BW_HT20?"20 MHz":"20/40 MHz"):"?";
   msg+="    PS  ";msg+=known?(ps==WIFI_PS_NONE?"OFF":"ON"):"?";
   msg+="    TX max  "+String(power*0.25f,2)+" dBm";
-  {Lock lock;msg+="\nUDP  "+String(accepted)+"    Sesja  "+String(sessionActive?"UDP":"HTTP")+"    Przerwy  "+String(linkLosses)+"    Maks.  "+String(maxOutageMs)+" ms";}
+  {Lock lock;msg+="\nUDP  "+String(accepted)+"    Sesja  "+String(usbLive()?"USB":sessionActive?"UDP":"HTTP")+"    Przerwy  "+String(linkLosses)+"    Maks.  "+String(maxOutageMs)+" ms";}
   if(radioTrial)msg+="\nTEST    "+String((120000UL-min(120000UL,(unsigned long)(millis()-radioSince)))/1000)+" s";
   return reply(r,200,msg.c_str());
  }
@@ -67,10 +67,13 @@ void udpPoll(){
  uint32_t interval;
  {
   Lock lock;if(!sessionActive||memcmp(token,b,8)||id<=seq)return;
-  seq=id;accepted++;
-  uint32_t now=millis();if(seen[0])winMaxGap=max(winMaxGap,now-seen[0]);
-  memcpy(dataSet[0],a,sizeof a);seen[0]=now;interval=rate();
+  if(study.phase>=0)study.stats[study.phase].seqGaps+=id-seq-1;
+  seq=id;accepted++;if(!usbLive()){study.receive(millis(),true);
+  uint32_t now=millis();if(seen[0])recordGap(now-seen[0]);
+  publishReading(0,a,now);}interval=rate();
  }
  memcpy(b+12,&interval,4);
- if(tag(b,16,b+16))sendto(udpFd,b,48,MSG_DONTWAIT,(sockaddr*)&from,n);
+ if(!tag(b,16,b+16)||sendto(udpFd,b,48,MSG_DONTWAIT,(sockaddr*)&from,n)!=48){
+  Lock lock;if(study.phase>=0)study.stats[study.phase].sendErrors++;
+ }
 }

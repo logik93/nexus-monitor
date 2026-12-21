@@ -28,8 +28,12 @@ func TestUDPRecovery(t *testing.T) {
 	if d.exchange(addr, "test-key", body) != 750 {
 		t.Fatal("next ACK")
 	}
-	if d.try([]string{"127.0.0.1", "test-key"}, body) != 0 || d.token != nil || time.Until(d.next) < 9*time.Second {
+	if d.try([]string{"127.0.0.1", "test-key"}, body) != 0 || d.token != nil || !d.next.IsZero() {
 		t.Fatal("fallback")
+	}
+	d.offer("0001020304050607")
+	if d.try([]string{"127.0.0.1", "test-key"}, body) != 0 || time.Until(d.next) < 9*time.Second {
+		t.Fatal("no backoff")
 	}
 }
 func TestRadioView(t *testing.T) {

@@ -46,7 +46,7 @@ func traySetup(enable bool) {
 	fi, e := os.Lstat(base)
 	check(e)
 	need(fi.IsDir() && fi.Mode()&os.ModeSymlink == 0, "Nieprawidlowy katalog")
-	path := filepath.Join(base, "Nexus-5.3.2.exe")
+	path := filepath.Join(base, "Nexus-5.4.0.exe")
 	if b, _ := os.ReadFile(path); !bytes.Equal(b, agent) {
 		tmp, e := os.CreateTemp(base, "tray-")
 		check(e)
@@ -57,7 +57,7 @@ func traySetup(enable bool) {
 		check(os.Rename(tmp.Name(), path))
 	}
 	check(command(reg, "add", key, "/v", "NexusTray", "/t", "REG_SZ", "/d", "\""+path+"\" --silent", "/f").Run())
-	fmt.Println("Autostart ikony przy logowaniu. Teraz uruchom Nexus-Tray.exe z paczki jako zwykly uzytkownik.")
+	fmt.Println("Autostart ikony przy logowaniu. Teraz uruchom Nexus-5.4.0.exe z paczki jako zwykly uzytkownik.")
 }
 func waitFor(s *mgr.Service, want svc.State) bool {
 	for i := 0; i < 60; i++ {
@@ -247,6 +247,10 @@ func manage(mode string) {
 	path, e := os.Executable()
 	check(e)
 	agent, e = os.ReadFile(path)
+	if e == nil && strings.HasPrefix(mode, "port-") {
+		configurePort(strings.TrimPrefix(mode, "port-"))
+		return
+	}
 	check(e)
 	m, e := mgr.Connect()
 	check(e)

@@ -31,6 +31,9 @@ class H(BaseHTTPRequestHandler):
   content=html.encode()
   self.send_header('X-Live-Key',key)
   if self.path=='/preview': content=packet
+  elif self.path=='/perf':
+   self.send_header('X-LCD-Ms','1000')
+   content=b'Core 0   34 %'
   elif self.path=='/network': content=b'192.168.1.103,192.168.1.1,255.255.255.0,saved,dhcp'
   else:self.send_header('Content-Type','text/html; charset=utf-8')
   self.end_headers();self.wfile.write(content)
@@ -57,6 +60,14 @@ with sync_playwright() as pw:
  page.select_option('#target',index=1);page.locator('#fields select').nth(0).select_option(index=8)
  page.check('#auto');page.click('#save');page.wait_for_function("document.querySelector('#note').textContent==='Zapisano'",timeout=3500)
  print(sent,errors);assert sent[0]==('edit','0:3408134102030321231') and not errors
+ page.click('#perf summary')
+ page.wait_for_function("document.querySelector('#perfText').textContent.includes('Core 0')",timeout=6000)
+ assert page.input_value('#lcdMs')=='1000'
+ with page.expect_response(lambda r:r.url.endswith('/perf') and r.request.method=='POST') as r:
+  page.select_option('#lcdMs','2000')
+ assert ('perf','2000') in sent
+ page.select_option('#webMs','1000')
+ page.click('#perf summary')
  page.click('#network summary');page.select_option('#method',index=1);assert page.is_enabled('#ip')
  page.set_viewport_size(dict(width=375,height=800));print('mobile width',page.evaluate('document.body.scrollWidth'))
  page.on("dialog",lambda d:d.accept())

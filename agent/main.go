@@ -52,6 +52,7 @@ func run(stop chan struct{}) {
 		if runtime.GOOS == "windows" {
 			go dashboard(ctx, c[0])
 			go probeLoop(ctx, c[0])
+			go cableLoop(ctx, c[1])
 		}
 		go windowsPoll(ctx)
 		go gpuPoll(ctx)
@@ -60,9 +61,14 @@ func run(stop chan struct{}) {
 		go gpuPoll(ctx)
 	}
 	var udp datagram
+	defer udp.close()
 	rate := time.Second
 	for ctx.Err() == nil {
 		start := time.Now()
+		if c[2] == "win" && usbActive() {
+			pause(ctx, 150*time.Millisecond)
+			continue
+		}
 		data := ""
 		if c[2] != "win" {
 			cpu, ram, temp, total := -1, -1, -1, -1
@@ -80,6 +86,9 @@ func run(stop chan struct{}) {
 				return
 			}
 			if c[2] == "win" {
+				if usbActive() {
+					break
+				}
 				data = payload()
 			}
 			if attempt == 0 && c[2] == "win" && len(udp.token) > 0 {
@@ -115,17 +124,23 @@ func run(stop chan struct{}) {
 }
 
 type Status struct {
-	Transport                                            string
-	UDPms                                                int64
-	UDPok, UDPmiss, Pings, PingFails, PingMs             int
-	PingLost                                             bool
-	CPU, RAM, Total, Temp, GPU, GTemp, Used, VRAM, Power int
-	GPUMs, CPUMs, RAMMs, HTTPMs, MaxMs, Age              int64
-	Sent, Failed, Retries, Code                          int
-	Events                                               []string
+	USBPort, USBStatus                                                       string
+	USBok                                                                    int
+	Agent                                                                    string
+	Gateway                                                                  string
+	GatewayMs, GatewayFails, GatewaySamples, BothLost, EspOnly, UDPRecovered int
+	Recent                                                                   []string
+	Transport                                                                string
+	UDPms                                                                    int64
+	UDPok, UDPmiss, Pings, PingFails, PingMs                                 int
+	PingLost                                                                 bool
+	CPU, RAM, Total, Temp, GPU, GTemp, Used, VRAM, Power                     int
+	GPUMs, CPUMs, RAMMs, HTTPMs, MaxMs, Age                                  int64
+	Sent, Failed, Retries, Code                                              int
+	Events                                                                   []string
 }
 
-var state = Status{CPU: -1, RAM: -1, Total: -1, GPU: -1, GTemp: -1, Used: -1, VRAM: -1, Power: -1}
+var state = Status{Agent: "5.4.0", CPU: -1, RAM: -1, Total: -1, GPU: -1, GTemp: -1, Used: -1, VRAM: -1, Power: -1}
 var mu sync.Mutex
 var success, cpuAt, ramAt, gpuAt time.Time
 
@@ -134,6 +149,7 @@ func snapshot() Status {
 	defer mu.Unlock()
 	v := state
 	v.Temp = int(atomic.LoadInt32(&packageC))
+	v.Recent = append([]string{}, state.Recent...)
 	v.Events = append([]string{}, state.Events...)
 	v.Age = -1
 	if !success.IsZero() {
