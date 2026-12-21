@@ -7,7 +7,7 @@ out=out/$flavor
 mkdir -p "$out/Linux"
 python desktopfont.py "$@"
 export CGO_ENABLED=0 GOARCH=amd64 GOFLAGS=-buildvcs=false
-(cd agent; go test ./...; GOOS=windows go vet .; GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui" -o "../$out/Nexus-6.0.0.exe" .; GOOS=linux go build -trimpath -ldflags="-s -w" -o "../$out/Linux/nexus" .)
+(cd agent; go test ./...; GOOS=windows go vet .; GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui" -o "../$out/Nexus-6.1.0.exe" .; GOOS=linux go build -trimpath -ldflags="-s -w" -o "../$out/Linux/nexus" .)
 cp install.sh update-agent.sh change-ip.sh guest-snapshot.py "$out/Linux/"
 cp START.md lib/TFT_eSPI/license.txt downloads/DejaVu-LICENSE.txt "$out/"
 cp agent/vendor/golang.org/x/sys/LICENSE "$out/Go-LICENSE.txt"

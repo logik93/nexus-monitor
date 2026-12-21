@@ -92,7 +92,7 @@ type result struct {
 var uploading, starting bool
 var serviceIP string
 
-func alert(s string) { call("MessageBoxW", hwnd, ptr(u(s)), ptr(u("NEXUS   /   6.0.0")), 0x40) }
+func alert(s string) { call("MessageBoxW", hwnd, ptr(u(s)), ptr(u("NEXUS   /   6.1.0")), 0x40) }
 func yes(s string) bool {
 	return call("MessageBoxW", hwnd, ptr(u(s)), ptr(u("NEXUS   /   Potwierdzenie")), 0x134) == 6
 }
@@ -220,6 +220,8 @@ func networkJob(op string, body []byte) {
 			path = "/www"
 		case "login":
 			path = "/preview"
+		case "spi":
+			path = "/perf"
 		case "save", "flip", "charts":
 			path = "/edit"
 		}
@@ -318,6 +320,8 @@ func receiveResult() {
 				}
 				drawUI()
 				resize()
+			case "spi":
+				notice = "Wysłano ustawienie SPI LCD."
 			case "perf":
 				perfLines = strings.Split(r.data, "\n")
 				notice = "Odczytano dane ESP32."
@@ -601,6 +605,8 @@ func click(id string) {
 			return
 		}
 		switch id {
+		case "s10", "s20", "s40":
+			networkJob("spi", []byte(id))
 		case "flip", "charts", "lcd":
 			networkJob(id, []byte(id))
 		case "save":
@@ -700,6 +706,9 @@ func tick() {
 	} else {
 		misses++
 		if misses >= 3 {
+			if misses == 3 || misses%10 == 0 {
+				localReason = serviceDescription()
+			}
 			connected = false
 			if localStop == nil {
 				ctx, stop := context.WithCancel(context.Background())

@@ -30,11 +30,11 @@ esp_err_t health(Command *r){
  static char msg[1856]; // serialized by nativeWorker
  {
  Lock lock;
- snprintf(msg,sizeof(msg),"NEXUS OK v6.0.0 core=%d up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu rssi=%d drops=%u reason=%u retries=%u starts=%u frames=%u frameErrors=%u heap=%u minHeap=%u winAgeMs=%u winGapMaxMs=%u httpMaxMs=%u wsMaxMs=%u drawMaxMs=%u largest=%u losses=%u joinFails=%u lossReason=%u lastDownMs=%u maxDownMs=%u channel=%d udpOK=%u udpSeq=%u gapBarsMs=%u gapChartsMs=%u renderBarsMs=%u renderChartsMs=%u avgRowsBars=%u avgRowsCharts=%u spiMaxMs=%u initMaxMs=%u udpTask=%d pollMaxMs=%u usbOK=%u usbLive=%d",ESP_ARDUINO_VERSION_MAJOR,millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4,WiFi.RSSI(),wifiDrops,reasonCode,reconnects,restartsHTTP,frames,frameErrors,ESP.getFreeHeap(),ESP.getMinFreeHeap(),seen[0]?millis()-seen[0]:0,winMaxGap,httpMax,wsMax,drawMax,ESP.getMaxAllocHeap(),linkLosses,failedJoins,lastLossReason,lastOutageMs,maxOutageMs,WiFi.channel(),accepted,seq,gapMs[0],gapMs[1],renderMs[0],renderMs[1],rowTotal[0]/max(uint32_t(1),drawCount[0]),rowTotal[1]/max(uint32_t(1),drawCount[1]),spiMax,initMax,udpWorker,pollMax,usbCount,usbLive());
+ snprintf(msg,sizeof(msg),"NEXUS OK v6.1.0 core=%d up=%lu reset=%d KEY21=%d actions=%lu page=%s mode=%s BL=%d win=%d pve=%d vm=%d GPIO4=%d low21=%lu low4=%lu rssi=%d drops=%u reason=%u retries=%u starts=%u frames=%u frameErrors=%u heap=%u minHeap=%u winAgeMs=%u winGapMaxMs=%u httpMaxMs=%u wsMaxMs=%u drawMaxMs=%u largest=%u losses=%u joinFails=%u lossReason=%u lastDownMs=%u maxDownMs=%u channel=%d udpOK=%u udpSeq=%u gapBarsMs=%u gapChartsMs=%u renderBarsMs=%u renderChartsMs=%u avgRowsBars=%u avgRowsCharts=%u spiMaxMs=%u initMaxMs=%u udpTask=%d pollMaxMs=%u usbOK=%u usbLive=%d",ESP_ARDUINO_VERSION_MAJOR,millis()/1000,int(esp_reset_reason()),digitalRead(21),(unsigned long)keyCount,page?"PVE":"WIN",networkScreen?"network":charts?"charts":"bars",digitalRead(TFT_BL),live(0),live(1),live(2),digitalRead(4),(unsigned long)edges21,(unsigned long)edges4,WiFi.RSSI(),wifiDrops,reasonCode,reconnects,restartsHTTP,frames,frameErrors,ESP.getFreeHeap(),ESP.getMinFreeHeap(),seen[0]?millis()-seen[0]:0,winMaxGap,httpMax,wsMax,drawMax,ESP.getMaxAllocHeap(),linkLosses,failedJoins,lastLossReason,lastOutageMs,maxOutageMs,WiFi.channel(),accepted,seq,gapMs[0],gapMs[1],renderMs[0],renderMs[1],rowTotal[0]/max(uint32_t(1),drawCount[0]),rowTotal[1]/max(uint32_t(1),drawCount[1]),spiMax,initMax,udpWorker,pollMax,usbCount,usbLive());
  }
  size_t used=strlen(msg);
  snprintf(msg+used,sizeof(msg)-used," flashKiB=%u psramKiB=%u cpuMHz=%u flashMHz=%u lcdMHz=%u heapOK=%d stackLCD=%u stackNet=%u stackUSB=%u stackUDP=%u stackHTTP=%u lostSec=%u",
- chipBytes/1024,ESP.getPsramSize()/1024,getCpuFrequencyMhz(),flashHz/1000000,unsigned(SPI_FREQUENCY/1000000),
+ chipBytes/1024,ESP.getPsramSize()/1024,getCpuFrequencyMhz(),flashHz/1000000,unsigned(nexusSpiHz/1000000),
  heap_caps_check_integrity_all(false),reserveBytes(renderTask),reserveBytes(watchTask),reserveBytes(usbTask),reserveBytes(udpTask),reserveBytes(xTaskGetCurrentTaskHandle()),lostSec);
  used=strlen(msg);
  {Lock l;snprintf(msg+used,sizeof(msg)-used," gwOK=%u gwMiss=%u gwRun=%u gwMax=%u gwFix=%u fixSec=%u gwErr=%u httpIn=%u tcpFail=%u udpIn=%u ackFail=%u",
@@ -69,6 +69,10 @@ esp_err_t nativeRoute(Command *r){
  }
  if(r->agent){
   if(r->op==20){bool ok;{Lock l;ok=live(0);}return reply(r,200,ok?"WIN LIVE":"NEXUS READY");}
+  if(r->op==24||r->op==25){
+   String v;if(!receive(r,v,160)||!acceptTraffic(r->op-24,v))return reply(r,400);
+   return reply(r,200,"ok");
+  }
   return push(r);
  }
  static const char* names[]={"","/preview","/edit","/lcd","/health","/guests","/faults","/webtest","/perf","/study","/radio","/network","/ota","/www","/pause"};
@@ -97,14 +101,19 @@ esp_err_t nativeRoute(Command *r){
  if(path=="/faults"){String s=faultList();return reply(r,200,s.c_str());}
  if(path=="/perf"){
   if(r->write){
-   String value;if(!receive(r,value,4)||!(value=="0"||value=="500"||value=="1000"||value=="2000"))return reply(r,400);
+   String value;if(!receive(r,value,4))return reply(r,400);
+   if(value=="s10"||value=="s20"||value=="s40"){
+    Action a={};value.toCharArray(a.value,sizeof a.value);
+    return reply(r,xQueueSend(actions,&a,0)==pdTRUE?200:503,"SPI");
+   }
+   if(!(value=="0"||value=="500"||value=="1000"||value=="2000"))return reply(r,400);
    {Lock lock;lcdPeriod=value.toInt();}
    return reply(r,200,"OK");
   }
-  char buf[640];int a,b;uint32_t w,d,s;
-  {Lock lock;a=busyPct[0];b=busyPct[1];w=waitPeak;d=drawMax;s=spiMax;}
+  char buf[640];int a,b;uint32_t w,d,s,hz;
+  {Lock lock;a=busyPct[0];b=busyPct[1];hz=nexusSpiHz;w=waitPeak;d=drawMax;s=spiMax;}
 
-  snprintf(buf,sizeof buf,"Core 0   %d %%   (szacunek)\nCore 1   %d %%   (szacunek)\nRAM wolny   %u B    minimum   %u B\nNajwiększy blok   %u B\nRysowanie maks.   %u ms\nSPI maks.   %u ms\nMutex danych maks.   %u us\nPrzerwa obsługi UDP maks.   %u ms\nWi-Fi   %d dBm",a,b,ESP.getFreeHeap(),ESP.getMinFreeHeap(),ESP.getMaxAllocHeap(),d,s,w,pollMax,WiFi.RSSI());
+  snprintf(buf,sizeof buf,"Core 0   %d %%   (szacunek)\nCore 1   %d %%   (szacunek)\nRAM wolny   %u B    minimum   %u B\nNajwiększy blok   %u B\nRysowanie maks.   %u ms\nSPI maks.   %u ms\nMutex danych maks.   %u us\nPrzerwa obsługi UDP maks.   %u ms\nWi-Fi   %d dBm    LCD SPI %u MHz",a,b,ESP.getFreeHeap(),ESP.getMinFreeHeap(),ESP.getMaxAllocHeap(),d,s,w,pollMax,WiFi.RSSI(),unsigned(hz/1000000));
   return reply(r,200,buf);
  }
  if(path=="/study"){

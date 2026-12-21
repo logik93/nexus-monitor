@@ -19,6 +19,7 @@ uint32_t reserveBytes(TaskHandle_t task){return task?uxTaskGetStackHighWaterMark
 #include <memory>
 #include <Preferences.h>
 #include <TFT_eSPI.h>
+uint32_t nexusSpiHz=20000000;
 TFT_eSPI tft;
 #ifdef NEXUS_DMA
 bool dmaReady=false;
@@ -112,6 +113,7 @@ uint8_t history[3][2][10][113];
 int cursor[3]={};
 int ceiling(int m,int id){return m==1?screen[id].value[8]:(m==5||m==6)?screen[id].value[6]:m==7?200:100;}
 #include "views.h"
+#include "traffic.h"
 void plot(int y,int m,uint16_t color){
  int prev=-1;
  for(int k=0;k<113;k++){
@@ -146,14 +148,15 @@ void displayFrame(){
 bool secondSheet=false;
 void draw(){
  uint32_t beginDraw=millis();
- static int prior=-1;
- int layer=page+2*charts;
- if(prior!=layer){box(0,0,240,135,0x0842);label(7,4,page?"PROXMOX":"WIN 11",colors[cfg[page*5+4]-48]);prior=layer;}
- else {box(115,0,125,22,0x0842);box(0,22,240,113,0x0842);}
+ box(0,0,240,135,0x0842);
  int base=page*5;uint16_t accent=colors[cfg[base+4]-48];
- static int hue=-1;if(hue!=accent){label(7,4,page?"PROXMOX":"WIN 11",accent);hue=accent;}
+ char hh[10]="--:--:--";
+ if(clockSec){struct tm tmNow;localtime_r(&clockSec,&tmNow);strftime(hh,sizeof hh,"%H:%M:%S",&tmNow);}
+ textAt(5,4,page?"PVE":"WIN",accent,14,false,44);
+ textAt(54,4,hh,0xffff,14,false,92);
  bool late=screenLive(page)&&millis()-screen[page].at>=4000;
- label(233,4,page==0&&screenUSB?"USB":WiFi.status()!=WL_CONNECTED?"NO WIFI":!screenLive(page)?"OFFLINE":late?"DELAY":page&&!screenLive(2)?"VM OFF":"LIVE",late?0xfd20:screenLive(page)?0xffff:0xf986,true);
+ textAt(235,4,page==0&&screenUSB?"USB":WiFi.status()!=WL_CONNECTED?"NO WIFI":!screenLive(page)?"OFFLINE":late?"DELAY":page&&!screenLive(2)?"VM OFF":"LIVE",late?0xfd20:screenLive(page)?0xffff:0xf986,13,true,84);
+ if(networkScreen)trafficView(accent);else{
  int list[8],total=enabledSlots(cfg,page,charts,list),limit=charts?2:4;
  int start=total>limit&&secondSheet?limit:0;
  int count=min(limit,total-start),index=0;
@@ -178,8 +181,9 @@ void draw(){
  box(7,y+gap-5,226,3,0x2125);
  if(v>=0&&maxV>0)box(7,y+gap-5,min(226,226*v/maxV),3,(m==2||m==4)&&v>=80?0xf986:accent);
  }
+ }
  serialFrame++;
- memcpy(pictureHeader,cfg.c_str(),21);pictureHeader[21]='0'+page;pictureHeader[22]='0'+charts;
+ memcpy(pictureHeader,cfg.c_str(),21);pictureHeader[21]='0'+page;pictureHeader[22]='0'+(networkScreen?2:int(charts));
  uint32_t elapsed=millis()-beginDraw;
  Lock lock;
  drawMax=max(drawMax,elapsed);renderMs[charts]=max(renderMs[charts],elapsed);
@@ -213,7 +217,11 @@ void setup(){
  Serial.begin(115200);delay(250);
  Serial.printf("NEXUS IDEASPARK 6.0.0 reset=%d\n",int(esp_reset_reason()));
  pinMode(21,INPUT_PULLUP);fb=(uint16_t*)malloc(64800);if(!fb)abort();
- prefs.begin("nexus",false);cfg=prefs.isKey("layout")?prefs.getString("layout"):"0134001341020303";
+ setenv("TZ","CET-1CEST,M3.5.0,M10.5.0/3",1);tzset();
+ prefs.begin("nexus",false);
+ unsigned mhz=prefs.getUInt("spiMHz",20);
+ if(mhz==10||mhz==40)nexusSpiHz=mhz*1000000;
+ cfg=prefs.isKey("layout")?prefs.getString("layout"):"0134001341020303";
  if(cfg.length()==16)cfg+="11190";
  if(prefs.isKey("layout5"))cfg=prefs.getString("layout5","");
  if(prefs.isKey("layout55"))cfg=prefs.getString("layout55",cfg);
@@ -312,6 +320,13 @@ void loop(){
  portEXIT_CRITICAL(&keyLock);
  // The LCD needs a hardware reset on these boards after KEY21. Neither
  // the display driver delays nor the SPI writes may own the telemetry lock.
+ unsigned spi=hasAction&&action.value[0]=='s'&&isdigit(action.value[1])?atoi(action.value+1):0;
+ if(act&&duration>=3000)spi=20;
+ if((spi==10||spi==20||spi==40)&&spi*1000000!=nexusSpiHz){
+  {Lock lock;nexusSpiHz=spi*1000000;}
+  prefs.putUInt("spiMHz",spi);
+  reset=true;
+ }
  if(act||reset){
   uint32_t t=millis();initLCD();
   Lock lock;initMax=max(initMax,uint32_t(millis()-t));lcd=true;bl=HIGH;
@@ -332,15 +347,15 @@ void loop(){
   if(study.advance(now)){redraw=true;forceLCD=true;}
   if(hasAction){
    String v=action.value;
-   if(v=="studyStart"||v=="studyBars"){if(study.phase<0)study.begin(now,v=="studyBars");}
+   if(v=="studyStart"||v=="studyBars"){if(study.phase<0){networkScreen=false;study.begin(now,v=="studyBars");}}
    else if(v=="studyStop"){study.finish(now,true);forceLCD=true;}
    else if(v=="flip"){page=1-page;lastPage=now;}
-   else if(v=="charts")charts=!charts;
-   else if(v!="lcd"){cfg=v;brightness();lastPage=now;}
+   else if(v=="charts")nextView();
+   else if(!spi&&v!="lcd"){cfg=v;brightness();lastPage=now;}
   }
   if(act){
    if(duration>=6){
-    keyCount++;if(duration<700)page=1-page;else if(duration<3000)charts=!charts;
+    keyCount++;if(duration<700)page=1-page;else if(duration<3000)nextView();
    }
    lastPage=now;
   }
@@ -357,12 +372,15 @@ void loop(){
   uint32_t span=interval==5?2500:5000;
   if(now-sheetAt>=span){
    sheetAt=now;int ids[8];
-   if(enabledSlots(cfg,page,charts,ids)>(charts?2:4)){secondSheet=!secondSheet;redraw=true;}
+   if(!networkScreen&&enabledSlots(cfg,page,charts,ids)>(charts?2:4)){secondSheet=!secondSheet;redraw=true;}
   }
   skipSPI=study.phase==2&&!forceLCD;
   updateMeter();
   screenUSB=usbLive();
   if(redraw||now-last>=(lcdPeriod?lcdPeriod:rate())){last=now;redraw=true;}
+  time_t sec=epochDelta?epochDelta+esp_timer_get_time()/1000000:0;
+  if(clockSec!=sec){clockSec=sec;redraw=true;}
+  if(redraw)shown=traffic[page];
  }
  for(int id=0;id<3;id++)xQueueReceive(inbox[id],&screen[id],0);
  sample();

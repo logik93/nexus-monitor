@@ -77,7 +77,7 @@ func decode(b []byte) (frame, error) {
 	if len(b) < 35 || b[31] != 'R' || (len(b)-32)%3 != 0 {
 		return f, bad
 	}
-	limits := []byte{10, 10, 10, 10, 3, 10, 10, 10, 10, 3, 3, 6, 10, 10, 10, 10, 2, 2, 2, 9, 1, 1, 1}
+	limits := []byte{10, 10, 10, 10, 3, 10, 10, 10, 10, 3, 3, 6, 10, 10, 10, 10, 2, 2, 2, 9, 1, 1, 2}
 	for i, n := range limits {
 		if b[i]-'0' > n {
 			return f, bad

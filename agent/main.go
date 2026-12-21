@@ -51,12 +51,18 @@ func run(stop chan struct{}) {
 	if c[2] == "win" {
 		go pollTemp(ctx)
 		if runtime.GOOS == "windows" {
+			mu.Lock()
+			event("Start usługi NEXUS 6.1.0")
+			mu.Unlock()
 			go dashboard(ctx, c[0])
 			go probeLoop(ctx, c[0])
 			go cableLoop(ctx, c[1])
 		}
 		go windowsPoll(ctx)
 		go gpuPoll(ctx)
+	}
+	if c[2] != "vm" {
+		go networkPoll(ctx, c)
 	}
 	if c[2] == "vm" {
 		go gpuPoll(ctx)
@@ -66,6 +72,7 @@ func run(stop chan struct{}) {
 	rate := time.Second
 	for ctx.Err() == nil {
 		start := time.Now()
+		cycles.Add(1)
 		if c[2] == "win" && usbActive() {
 			pause(ctx, 150*time.Millisecond)
 			continue
@@ -146,7 +153,7 @@ type Status struct {
 	Events                                                                   []string
 }
 
-var state = Status{Agent: "6.0.0", CPU: -1, RAM: -1, Total: -1, GPU: -1, GTemp: -1, Used: -1, VRAM: -1, Power: -1}
+var state = Status{Agent: "6.1.0", CPU: -1, RAM: -1, Total: -1, GPU: -1, GTemp: -1, Used: -1, VRAM: -1, Power: -1}
 var mu sync.Mutex
 var success, cpuAt, ramAt, gpuAt time.Time
 

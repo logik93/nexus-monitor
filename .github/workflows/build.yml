@@ -33,16 +33,16 @@ jobs:
           grep -q '^// DejaVuSans-Bold.ttf' src/glyphs.h
           cd out/Public
           sha256sum -c SHA256SUMS.txt
-          test -s Nexus-6.0.0.exe
-          test -s Nexus-6.0.0-Public-OTA.bin
-          test -s Nexus-6.0.0-Public-FULL-0x0.bin
-          zip -qr ../../Nexus-6.0.0-Public.zip .
+          test -s Nexus-6.1.0.exe
+          test -s Nexus-6.1.0-Public-OTA.bin
+          test -s Nexus-6.1.0-Public-FULL-0x0.bin
+          zip -qr ../../Nexus-6.1.0-Public.zip .
       - uses: actions/upload-artifact@v4
         with:
           name: nexus-monitor
-          path: Nexus-6.0.0-Public.zip
+          path: Nexus-6.1.0-Public.zip
   release:
-    if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release v6.0.0')
+    if: github.ref == 'refs/heads/master' && startsWith(github.event.head_commit.message, 'Release v6.1.0')
     needs: build
     runs-on: ubuntu-24.04
     permissions:
@@ -51,26 +51,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: nexus-monitor
-      - name: Publish v6.0.0 and verify download
+      - name: Publish v6.1.0 and verify download
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           export GH_REPO="$GITHUB_REPOSITORY"
-          file=Nexus-6.0.0-Public.zip
-          gh release create v6.0.0 "$file" --target "$GITHUB_SHA" --title "NEXUS Monitor 6.0.0" --notes "Windows x64: monitor, konfiguracja USB i usługa w jednym EXE. Edytor WWW z zapisem PNG i oddzielnymi hasłami. Domyślne TX 9,5 dBm. ESP32 ST7789 135 × 240, Arduino Core 3.3.13. Wersja publiczna DejaVu. Instrukcja w START.md. WWW przez HTTP wyłącznie w zaufanej sieci lokalnej. Plik EXE niepodpisany." --latest
-          gh release view v6.0.0 --json isDraft,isPrerelease,assets,url --jq '. | select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.name == "Nexus-6.0.0-Public.zip" and .size > 0) | .url' | grep -F "$file"
-          gh release download v6.0.0 -p "$file" -D verify
+          file=Nexus-6.1.0-Public.zip
+          gh release create v6.1.0 "$file" --target "$GITHUB_SHA" --title "NEXUS Monitor 6.1.0" --notes "Ekran sieciowy DOWN i UP, pakiety RX i TX, ping, zegar z sekundami, wybór COM, SPI LCD 10/20/40 MHz i nadzór usługi Windows. Edytor WWW z zapisem PNG i oddzielnymi hasłami. Domyślne TX 9,5 dBm. ESP32 ST7789 135 × 240, Arduino Core 3.3.13. Wersja publiczna DejaVu. Instrukcja w START.md. WWW przez HTTP wyłącznie w zaufanej sieci lokalnej. Plik EXE niepodpisany." --latest
+          gh release view v6.1.0 --json isDraft,isPrerelease,assets,url --jq '. | select(.isDraft == false and .isPrerelease == false) | .assets[] | select(.name == "Nexus-6.1.0-Public.zip" and .size > 0) | .url' | grep -F "$file"
+          gh release download v6.1.0 -p "$file" -D verify
           cmp "$file" "verify/$file"
           unzip -t "verify/$file"
-      - name: Remove older published releases, keep Git tags
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft==false and (.tag_name|test("^[vV]?[0-5]([.-]|$)"))) | .id' > old_ids
-          while read -r id; do
-            test -n "$id" || continue
-            gh api "repos/$GITHUB_REPOSITORY/releases/$id" --jq .tag_name
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
-          done < old_ids
-          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft==false) | .tag_name'

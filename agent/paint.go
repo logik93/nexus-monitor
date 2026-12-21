@@ -160,6 +160,7 @@ var selected = [2]int{0, 1}
 var samples []Status
 var current Status
 var connected bool
+var localReason string
 var lastFrame frame
 var moreSlots bool
 var draft []byte
@@ -274,7 +275,7 @@ func statusColor() (string, uint32, int) {
 func compact() {
 	begin(404, 422)
 	text(20, 16, "N E X U S", 2, fg)
-	text(113, 16, "/  6.0.0", 2, mint)
+	text(113, 16, "/  6.1.0", 2, mint)
 	label, c, _ := statusColor()
 	right(383, 16, "•  "+label, 2, c)
 	panel(15, 51, 374, 297, black)
@@ -371,7 +372,7 @@ func admin() {
 			}
 		}
 		btn(38, 449, 146, 34, "flip", "PC ↔", false)
-		btn(194, 449, 157, 34, "charts", []string{"Wykresy", "Paski"}[lastFrame.mode], false)
+		btn(194, 449, 157, 34, "charts", []string{"Wykresy", "Sieć", "Paski"}[lastFrame.mode], false)
 		btn(361, 449, 156, 34, "lcd", "Wznów LCD", false)
 		text(38, 502, "Po utracie Windows przejdź na Proxmox", 1, fg)
 		btn(422, 494, 95, 34, "opt20", options(20)[draft[20]-48], false)
@@ -414,7 +415,7 @@ func admin() {
 		text(42, 138, "Wydajność ESP32", 3, fg)
 		right(910, 142, "Próbkowanie co 2 s", 1, mint)
 		if len(perfLines) == 0 {
-			text(42, 195, "Oczekiwanie na firmware 6.0.0…", 1, muted)
+			text(42, 195, "Oczekiwanie na firmware 6.1.0…", 1, muted)
 		}
 		for i, line := range perfLines {
 			if i >= 9 {
@@ -430,8 +431,12 @@ func admin() {
 					box(x, 228, 415*pct/100, 8, []uint32{mint, 0xbe94fa}[i])
 				}
 			} else {
-				text(42, 262+(i-2)*35, line, 1, fg)
+				text(42, 257+(i-2)*32, line, 1, fg)
 			}
+		}
+		text(42, 494, "SPI LCD", 1, fg)
+		for i, m := range []string{"10", "20", "40"} {
+			btn(154+i*145, 484, 133, 33, "s"+m, m+" MHz", strings.Contains(strings.Join(perfLines, " "), "SPI "+m+" MHz"))
 		}
 		text(42, 531, fmt.Sprintf("Windows • %s     UDP %d ms     Bez ACK %d     Ping %s", current.Transport, current.UDPms, current.UDPmiss, pingText(current)), 1, mint)
 		text(42, 574, "Obciążenie rdzeni jest szacowane. Maksima dotyczą czasu od uruchomienia ESP32.", 1, muted)
@@ -440,6 +445,11 @@ func admin() {
 	} else if tab == 1 {
 		panel(20, 116, 914, 503, card)
 		text(42, 138, "Windows 11   /   NexusMonitor", 3, fg)
+		if connected {
+			right(899, 142, "Agent "+current.Agent, 1, mint)
+		} else {
+			text(42, 596, localReason, 0, gold)
+		}
 		for i, v := range [][3]string{{"4", "Aktualizuj agenta", "Wgraj tę wersję EXE i zachowaj bieżący adres oraz klucz."}, {"5", "Przywróć wersję", "Zamień plik usługi z poprzednią kopią."}, {"6", "Restart usługi", "Ponownie uruchom pomiary i wysyłanie danych."}, {"new", "Pierwsza instalacja", "Skonfiguruj nową usługę przez IP i klucz agenta."}, {"ip", "Zmień IP agenta", "Ustaw adres docelowy agenta Windows."}, {"8", "Włącz autostart", "Pokaż ikonę N przy logowaniu do Windows."}, {"7", "Wyłącz autostart", "Usługa nadal będzie działać w tle."}} {
 			y := 183 + i*46
 			btn(42, y, 208, 36, "svc"+v[0], v[1], i == 0)
@@ -462,7 +472,11 @@ func admin() {
 		if v.Sent < baseline.Sent || v.Pings < baseline.Pings {
 			baseline = Status{}
 		}
-		text(40, 175, fmt.Sprintf("Tryb  %s     Wysłane  %d     Błędy  %d     Ponowienia  %d     Ostatni TCP  %d ms", v.Transport, v.Sent-baseline.Sent, v.Failed-baseline.Failed, v.Retries-baseline.Retries, v.TCPMs), 1, mint)
+		if !connected {
+			text(40, 175, localReason, 1, gold)
+		} else {
+			text(40, 175, fmt.Sprintf("Tryb  %s     Wysłane  %d     Błędy  %d     Ponowienia  %d     Ostatni TCP  %d ms", v.Transport, v.Sent-baseline.Sent, v.Failed-baseline.Failed, v.Retries-baseline.Retries, v.TCPMs), 1, mint)
+		}
 		text(40, 204, fmt.Sprintf("UDP  %d OK  /  %d bez ACK     UDP  %d ms     Ping  %s     Brak ICMP  %d z %d", v.UDPok-baseline.UDPok, v.UDPmiss-baseline.UDPmiss, v.UDPms, pingText(v), v.PingFails-baseline.PingFails, v.Pings-baseline.Pings), 1, fg)
 		text(40, 232, fmt.Sprintf("CPU  %d ms     RAM  %d ms     GPU  %d ms     Maks. TCP od startu  %d ms", v.CPUMs, v.RAMMs, v.GPUMs, v.MaxMs), 1, muted)
 		gw := "Brama bez pomiarów"

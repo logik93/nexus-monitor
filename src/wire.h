@@ -73,7 +73,7 @@ struct Command {
   if(rc||!read(head,8))return false;
   op=head[0];write=head[1];memcpy(&size,head+4,4);
   if(head[1]>1||head[2]||head[3]||write!=(size!=0))return false;
-  if(agent)return (op==20&&!write)||(op>=21&&op<=23&&write&&size<=1800);
+  if(agent)return (op==20&&!write)||(op>=21&&op<=25&&write&&size<=1800);
   if(op==12)return write&&size>=65536&&size<=1310720;
   if(!op||op>14||size>64)return false;
   if(op==2||op==3)return write;

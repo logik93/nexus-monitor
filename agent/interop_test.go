@@ -26,7 +26,7 @@ func TestMbedTLS(t *testing.T) {
 	if _, e := fmt.Fscanln(p, &port); e != nil {
 		t.Fatal(e)
 	}
-	for _, op := range []byte{1, 2, 12, 14, 20, 21, 22, 23, 4, 0, 1} {
+	for _, op := range []byte{1, 2, 12, 14, 20, 21, 22, 23, 24, 25, 4, 0, 1} {
 		key := "example-pass-58"
 		var body []byte
 		if op >= 20 {

@@ -42,10 +42,19 @@ func (service) Execute(_ []string, q <-chan svc.ChangeRequest, s chan<- svc.Stat
 	s <- svc.Status{State: svc.StartPending}
 	go func() { run(stop); close(done) }()
 	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	var guard supervision
+	guard.stalled(time.Now(), cycles.Load())
 	for {
 		select {
+		case <-ticker.C:
+			if guard.stalled(time.Now(), cycles.Load()) {
+				close(stop)
+				return true, 6001
+			}
 		case <-done:
-			return false, 1
+			return true, 6002
 		case c := <-q:
 			switch c.Cmd {
 			case svc.Interrogate:
@@ -53,7 +62,10 @@ func (service) Execute(_ []string, q <-chan svc.ChangeRequest, s chan<- svc.Stat
 			case svc.Stop, svc.Shutdown:
 				s <- svc.Status{State: svc.StopPending}
 				close(stop)
-				<-done
+				select {
+				case <-done:
+				case <-time.After(8 * time.Second):
+				}
 				return false, 0
 			}
 		}

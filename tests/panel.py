@@ -1,11 +1,13 @@
 """Web editor against a simulated LCD, using headless Chromium."""
-import os, threading
+import os, threading, secrets, base64
+secret=secrets.token_urlsafe(24)
+expected="Basic "+base64.b64encode(("view:"+secret).encode()).decode()
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 html=(Path(__file__).resolve().parents[1]/"src/panel.h").read_text().split('R"html(')[1].split(')html"')[0].encode()
 data=b'0134001341020303111900000000001R'
-packet=data+bytes([240,248,0])*135
+packet=data[:22]+b"2"+data[23:]+bytes([240,248,0])*135
 hits=[]
 class Handler(BaseHTTPRequestHandler):
  def do_POST(self):
@@ -13,7 +15,7 @@ class Handler(BaseHTTPRequestHandler):
   hits.append((self.path,self.rfile.read(int(self.headers['content-length']))))
   self.send_response(200);self.end_headers();self.wfile.write(b'ok')
  def do_GET(self):
-  if self.headers.get("Authorization")!="Basic dmlldzpkZW1v":
+  if self.headers.get("Authorization")!=expected:
    self.send_response(401);self.send_header('WWW-Authenticate','Basic realm="Nexus"');self.end_headers();return
   if self.path not in ('/','/preview','/network'):
    self.send_error(404);return
@@ -26,11 +28,12 @@ srv=ThreadingHTTPServer(('127.0.0.1',0),Handler)
 threading.Thread(target=srv.serve_forever,daemon=True).start()
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path=os.getenv("CHROMIUM"),args=["--no-sandbox"])
- page=b.new_page(http_credentials={"username":"view","password":"demo"},viewport={"width":375,"height":812})
+ page=b.new_page(http_credentials={"username":"view","password":secret},viewport={"width":375,"height":812})
  errors=[]
  page.on('pageerror',lambda e: errors.append(str(e)))
  page.goto("http://127.0.0.1:%d/"%srv.server_port)
  page.wait_for_function("document.querySelector('#active').textContent==='Windows 11'",timeout=5000)
+ assert page.locator("#charts").inner_text()=="Paski"
  assert page.evaluate("document.body.scrollWidth")<=375
  assert page.evaluate("document.querySelector('canvas').getContext('2d').getImageData(0,0,1,1).data[0]")==255
  assert page.locator('#fields select').count()==13

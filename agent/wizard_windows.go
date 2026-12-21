@@ -28,7 +28,7 @@ var formCallback = syscall.NewCallback(func(h, m, w, l uintptr) uintptr {
 })
 var formClass bool
 
-func form(title, hint string, labels, defaults []string, secret int, button string) []string {
+func form(title, hint string, labels, defaults []string, secret int, button string, ports ...string) []string {
 	inst, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
 	name := u("NexusForm60")
 	if !formClass {
@@ -69,6 +69,17 @@ func form(title, hint string, labels, defaults []string, secret int, button stri
 	for i, label := range labels {
 		y := uintptr(74 + 60*i)
 		child("STATIC", label, 20, y, 450, 19, 0, 0)
+		if i == 0 && len(ports) > 0 {
+			combo := child("COMBOBOX", "", 20, y+20, 448, 180, 0x210003, 100)
+			for _, port := range ports {
+				call("SendMessageW", combo, 0x143, 0, ptr(u(port)))
+			}
+			if len(ports) == 1 {
+				call("SendMessageW", combo, 0x14e, 0, 0)
+			}
+			inputs = append(inputs, combo)
+			continue
+		}
 		style := uintptr(0x810080)
 		if i >= secret {
 			style |= 32
@@ -98,6 +109,15 @@ func form(title, hint string, labels, defaults []string, secret int, button stri
 	}
 	out := make([]string, len(inputs))
 	for i, v := range inputs {
+		if i == 0 && len(ports) > 0 {
+			sel := int32(call("SendMessageW", v, 0x147, 0, 0))
+			if sel < 0 || int(sel) >= len(ports) {
+				alert("Wybierz port COM płytki.")
+				return nil
+			}
+			out[i] = ports[sel]
+			continue
+		}
 		var buf [256]uint16
 		call("GetWindowTextW", v, uintptr(unsafe.Pointer(&buf[0])), 256)
 		out[i] = windows.UTF16ToString(buf[:])
@@ -138,7 +158,7 @@ func usbWizard(m *mgr.Mgr) {
 	if len(ports) == 1 {
 		port = ports[0]
 	}
-	v := form("NEXUS / konfiguracja USB", "Na ekranie ESP32 powinno być USB SETUP. Aby zmienić ustawienia, przytrzymaj KEY21 przez 4 s podczas resetu EN. Wykryte porty: "+strings.Join(ports, ", "), []string{"Port płytki CH340", "Nazwa sieci Wi-Fi 2,4 GHz", "Hasło Wi-Fi", "Hasło admin NEXUS (12–48 znaków ASCII bez spacji)", "Powtórz hasło admin"}, []string{port, "", "", "", ""}, 2, "Skonfiguruj ESP32 i usługę")
+	v := form("NEXUS / konfiguracja USB", "Na ekranie ESP32 powinno być USB SETUP. Aby zmienić ustawienia, przytrzymaj KEY21 przez 4 s podczas resetu EN. Wykryte porty: "+strings.Join(ports, ", "), []string{"Port płytki CH340", "Nazwa sieci Wi-Fi 2,4 GHz", "Hasło Wi-Fi", "Hasło admin NEXUS (12–48 znaków ASCII bez spacji)", "Powtórz hasło admin"}, []string{port, "", "", "", ""}, 2, "Skonfiguruj ESP32 i usługę", ports...)
 	if v == nil {
 		return
 	}

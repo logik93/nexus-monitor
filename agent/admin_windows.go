@@ -45,7 +45,7 @@ func traySetup(enable bool) {
 	fi, e := os.Lstat(base)
 	check(e)
 	need(fi.IsDir() && fi.Mode()&os.ModeSymlink == 0, "Nieprawidlowy katalog")
-	path := filepath.Join(base, "Nexus-6.0.0.exe")
+	path := filepath.Join(base, "Nexus-6.1.0.exe")
 	if b, _ := os.ReadFile(path); !bytes.Equal(b, agent) {
 		tmp, e := os.CreateTemp(base, "tray-")
 		check(e)
@@ -56,7 +56,7 @@ func traySetup(enable bool) {
 		check(os.Rename(tmp.Name(), path))
 	}
 	check(command(reg, "add", key, "/v", "NexusTray", "/t", "REG_SZ", "/d", "\""+path+"\" --silent", "/f").Run())
-	fmt.Println("Autostart ikony przy logowaniu. Teraz uruchom Nexus-6.0.0.exe z paczki jako zwykly uzytkownik.")
+	fmt.Println("Autostart ikony przy logowaniu. Teraz uruchom Nexus-6.1.0.exe z paczki jako zwykly uzytkownik.")
 }
 func waitFor(s *mgr.Service, want svc.State) bool {
 	for i := 0; i < 60; i++ {
@@ -83,6 +83,9 @@ func maintenance(m *mgr.Mgr, mode string) {
 	check(e)
 	f := strings.Fields(string(cfg))
 	need(len(f) == 3 && validIP(f[0]) && f[2] == "win", "Brak konfiguracji Windows.")
+	if mode == "4" {
+		recoveryPolicy(s)
+	}
 	backup := filepath.Join(base, "nexus.previous.exe")
 	tmp, e := os.MkdirTemp(base, "update-")
 	check(e)
@@ -199,6 +202,7 @@ func install(m *mgr.Mgr, ip, key string) {
 	}
 	check(e)
 	defer s.Close()
+	recoveryPolicy(s)
 	check(s.Start())
 	for i := 0; i < 30; i++ {
 		time.Sleep(500 * time.Millisecond)
