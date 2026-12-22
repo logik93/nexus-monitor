@@ -12,7 +12,10 @@
 /src/glyphs.h
 /SHA256SUMS
 __pycache__/
-!/downloads/Nexus-ESP32.bin
-/setup/vendor
 /out/
 /agent/ui.atlas.gz
+*.zip
+*.o
+/cc??????.ld
+/cc??????.le
+/cc??????.c

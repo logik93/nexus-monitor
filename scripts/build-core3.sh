@@ -1,10 +1,10 @@
 #!/bin/bash
 # Requires arduino-cli with esp32:esp32@3.3.13 installed. Generate glyphs first.
 set -euo pipefail
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 flavor=Public
 if [[ "${1:-}" = --sony ]]; then flavor=Sony; fi
-python font.py "$@"
+python scripts/font.py "$@"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/Nexus" "out/$flavor"
